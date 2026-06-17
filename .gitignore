@@ -1,0 +1,5 @@
+.venv/
+.venv_py314_backup/
+.idea/
+__pycache__/
+*.pyc
