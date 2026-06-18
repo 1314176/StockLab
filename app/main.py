@@ -22,7 +22,7 @@ BASE_DIR = Path(__file__).resolve().parent
 app = FastAPI(
     title="StockLab",
     description="A股股东权益监控与分析系统",
-    version="0.2.0",
+    version="0.4.0",
 )
 
 
@@ -50,7 +50,7 @@ async def home(request: Request):
         context={
             "page_title": "StockLab",
             "system_name": "A股股东权益监控系统",
-            "version": "V0.2.0",
+            "version": "V0.4.0",
         },
     )
 
@@ -62,7 +62,7 @@ async def health_check():
     return {
         "status": "ok",
         "message": "StockLab is running",
-        "version": "0.2.0",
+        "version": "0.4.0",
     }
 
 
@@ -327,4 +327,348 @@ async def dashboard_charts():
             ],
             "values": [4, 9, 15, 13, 14],
         },
+    }
+
+@ app.get("/api/dashboard/advanced-charts")
+async def dashboard_advanced_charts():
+    """
+    首页第二组图表数据。
+
+    当前先建立接口结构，
+    后续逐项添加成本排名、推荐等级、
+    行业趋势和行业雷达数据。
+    """
+
+    return {
+        "status": "ok",
+
+        "cost_ranking": [
+            # 15只股票数据
+    {
+        "rank": 1,
+        "code": "600519",
+        "name": "贵州茅台",
+        "industry": "白酒",
+        "cost": 146820,
+        "benefit_value": 980,
+    },
+    {
+        "rank": 2,
+        "code": "000858",
+        "name": "五粮液",
+        "industry": "白酒",
+        "cost": 12635,
+        "benefit_value": 430,
+    },
+    {
+        "rank": 3,
+        "code": "000568",
+        "name": "泸州老窖",
+        "industry": "白酒",
+        "cost": 11820,
+        "benefit_value": 385,
+    },
+    {
+        "rank": 4,
+        "code": "600809",
+        "name": "山西汾酒",
+        "industry": "白酒",
+        "cost": 9730,
+        "benefit_value": 320,
+    },
+    {
+        "rank": 5,
+        "code": "002594",
+        "name": "比亚迪",
+        "industry": "汽车",
+        "cost": 9350,
+        "benefit_value": 345,
+    },
+    {
+        "rank": 6,
+        "code": "601888",
+        "name": "中国中免",
+        "industry": "旅游",
+        "cost": 7920,
+        "benefit_value": 280,
+    },
+    {
+        "rank": 7,
+        "code": "000333",
+        "name": "美的集团",
+        "industry": "家电",
+        "cost": 6480,
+        "benefit_value": 230,
+    },
+    {
+        "rank": 8,
+        "code": "000538",
+        "name": "云南白药",
+        "industry": "医药",
+        "cost": 5830,
+        "benefit_value": 260,
+    },
+    {
+        "rank": 9,
+        "code": "601318",
+        "name": "中国平安",
+        "industry": "金融",
+        "cost": 4891,
+        "benefit_value": 185,
+    },
+    {
+        "rank": 10,
+        "code": "600276",
+        "name": "恒瑞医药",
+        "industry": "医药",
+        "cost": 4620,
+        "benefit_value": 170,
+    },
+    {
+        "rank": 11,
+        "code": "000651",
+        "name": "格力电器",
+        "industry": "家电",
+        "cost": 4180,
+        "benefit_value": 195,
+    },
+    {
+        "rank": 12,
+        "code": "600085",
+        "name": "同仁堂",
+        "industry": "医药",
+        "cost": 4120,
+        "benefit_value": 215,
+    },
+    {
+        "rank": 13,
+        "code": "603288",
+        "name": "海天味业",
+        "industry": "食品",
+        "cost": 3820,
+        "benefit_value": 120,
+    },
+    {
+        "rank": 14,
+        "code": "300908",
+        "name": "仲景食品",
+        "industry": "食品",
+        "cost": 3172,
+        "benefit_value": 180,
+    },
+    {
+        "rank": 15,
+        "code": "002557",
+        "name": "洽洽食品",
+        "industry": "食品",
+        "cost": 2980,
+        "benefit_value": 145,
+    },
+    ],
+
+        "recommendation_distribution": [
+    {
+        "name": "强烈推荐",
+        "value": 16,
+        "description": "权益价值高、兑现稳定",
+    },
+    {
+        "name": "推荐",
+        "value": 24,
+        "description": "综合表现较好，可重点关注",
+    },
+    {
+        "name": "观察",
+        "value": 10,
+        "description": "部分指标需要继续观察",
+    },
+    {
+        "name": "暂缓",
+        "value": 5,
+        "description": "成本或兑现风险相对较高",
+    },
+    ],
+
+        "industry_activity": {
+    "months": [
+        "1月",
+        "2月",
+        "3月",
+        "4月",
+        "5月",
+        "6月",
+        "7月",
+        "8月",
+        "9月",
+        "10月",
+        "11月",
+        "12月",
+    ],
+    "series": [
+        {
+            "name": "食品",
+            "data": [
+                5,
+                4,
+                6,
+                7,
+                8,
+                9,
+                7,
+                8,
+                12,
+                10,
+                11,
+                15,
+            ],
+        },
+        {
+            "name": "白酒",
+            "data": [
+                8,
+                6,
+                5,
+                7,
+                10,
+                12,
+                8,
+                9,
+                14,
+                11,
+                12,
+                16,
+            ],
+        },
+        {
+            "name": "旅游",
+            "data": [
+                3,
+                4,
+                6,
+                8,
+                10,
+                12,
+                15,
+                16,
+                10,
+                9,
+                5,
+                4,
+            ],
+        },
+        {
+            "name": "家电",
+            "data": [
+                6,
+                5,
+                8,
+                9,
+                11,
+                10,
+                9,
+                8,
+                10,
+                12,
+                14,
+                13,
+            ],
+        },
+        {
+            "name": "医药",
+            "data": [
+                7,
+                6,
+                8,
+                9,
+                8,
+                7,
+                9,
+                10,
+                11,
+                9,
+                8,
+                10,
+            ],
+        },
+    ],
+    },
+
+            "industry_radar": {
+        "indicators": [
+            {
+                "name": "权益价值",
+                "max": 100,
+            },
+            {
+                "name": "成本友好",
+                "max": 100,
+            },
+            {
+                "name": "关注热度",
+                "max": 100,
+            },
+            {
+                "name": "历史兑现",
+                "max": 100,
+            },
+            {
+                "name": "季节活跃",
+                "max": 100,
+            },
+        ],
+        "series": [
+            {
+                "name": "食品",
+                "values": [
+                    82,
+                    78,
+                    74,
+                    88,
+                    86,
+                ],
+            },
+            {
+                "name": "白酒",
+                "values": [
+                    92,
+                    42,
+                    90,
+                    84,
+                    93,
+                ],
+            },
+            {
+                "name": "旅游",
+                "values": [
+                    76,
+                    85,
+                    68,
+                    72,
+                    95,
+                ],
+            },
+            {
+                "name": "家电",
+                "values": [
+                    79,
+                    72,
+                    70,
+                    82,
+                    75,
+                ],
+            },
+            {
+                "name": "医药",
+                "values": [
+                    84,
+                    63,
+                    80,
+                    86,
+                    69,
+                ],
+            },
+        ],
+    },
+
+
     }

@@ -180,6 +180,134 @@ async function loadDashboardSummary() {
     }
 }
 
+/**
+ * 开启实时行情栏的横向拖动功能。
+ *
+ * 手机和平板继续使用浏览器原生触摸滑动；
+ * 电脑端支持按住鼠标左键拖动；
+ * 鼠标滚轮可以转换成横向滚动。
+ */
+function enableTickerDragScroll() {
+    const tickerViewport = document.querySelector(
+        ".ticker-viewport"
+    );
+
+    if (!tickerViewport) {
+        return;
+    }
+
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartScrollLeft = 0;
+
+    /*
+     * 按下鼠标左键时，
+     * 记录鼠标起始位置和当前滚动位置。
+     */
+    tickerViewport.addEventListener(
+        "mousedown",
+        (event) => {
+            if (event.button !== 0) {
+                return;
+            }
+
+            isDragging = true;
+            dragStartX = event.clientX;
+            dragStartScrollLeft = tickerViewport.scrollLeft;
+
+            tickerViewport.classList.add(
+                "is-dragging"
+            );
+
+            event.preventDefault();
+        }
+    );
+
+    /*
+     * 移动鼠标时，
+     * 根据鼠标移动距离调整横向滚动位置。
+     */
+    window.addEventListener(
+        "mousemove",
+        (event) => {
+            if (!isDragging) {
+                return;
+            }
+
+            const moveDistance =
+                event.clientX - dragStartX;
+
+            tickerViewport.scrollLeft =
+                dragStartScrollLeft - moveDistance;
+        }
+    );
+
+    /*
+     * 松开鼠标后结束拖动。
+     */
+    window.addEventListener(
+        "mouseup",
+        () => {
+            if (!isDragging) {
+                return;
+            }
+
+            isDragging = false;
+
+            tickerViewport.classList.remove(
+                "is-dragging"
+            );
+        }
+    );
+
+    /*
+     * 将鼠标竖向滚轮转换成横向滚动。
+     */
+    tickerViewport.addEventListener(
+        "wheel",
+        (event) => {
+            const canScroll =
+                tickerViewport.scrollWidth >
+                tickerViewport.clientWidth;
+
+            if (!canScroll) {
+                return;
+            }
+
+            const useVerticalWheel =
+                Math.abs(event.deltaY) >
+                Math.abs(event.deltaX);
+
+            if (!useVerticalWheel) {
+                return;
+            }
+
+            tickerViewport.scrollLeft +=
+                event.deltaY;
+
+            event.preventDefault();
+        },
+        {
+            passive: false
+        }
+    );
+
+    /*
+     * 防止拖动行情文字时触发浏览器原生拖拽。
+     */
+    tickerViewport.addEventListener(
+        "dragstart",
+        (event) => {
+            event.preventDefault();
+        }
+    );
+}
+
+/*
+ * 先开启行情栏拖动，
+ * 再向后端请求行情数据。
+ */
+enableTickerDragScroll();
 
 loadDashboardSummary();
 

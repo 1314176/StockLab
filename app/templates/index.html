@@ -11,8 +11,8 @@
     <title>{{ page_title }} - {{ system_name }}</title>
 
     <link
-        rel="stylesheet"
-        href="/static/css/style.css?v=0.3.4"
+    rel="stylesheet"
+    href="/static/css/style.css?v=0.4.3"
     >
 </head>
 
@@ -153,6 +153,141 @@
             </div>
         </section>
 
+        <!-- 第二组进阶分析图表 -->
+        <section class="analysis-section advanced-analysis-section">
+            <div class="section-title-row">
+                <div>
+                    <p class="section-eyebrow">
+                        ADVANCED ANALYTICS
+                    </p>
+
+                    <h3>进阶权益分析</h3>
+
+                    <p class="section-description">
+                        分析股票成本排名、推荐等级、行业活动趋势和行业综合能力。
+                    </p>
+                </div>
+
+                <div class="section-badge">
+                    第二层分析
+                </div>
+            </div>
+
+            <div class="advanced-charts-grid">
+                <!-- 成本排名 TOP15 -->
+                <article class="chart-card advanced-chart-card ranking-card">
+                    <div class="chart-card-header">
+                        <div>
+                            <span class="chart-index">04</span>
+
+                            <h4>成本排名 TOP15</h4>
+
+                            <p>
+                                按购买100股所需成本从高到低排列
+                            </p>
+                        </div>
+
+                        <span class="chart-tag">
+                            RANKING
+                        </span>
+                    </div>
+
+                    <div
+                        id="cost-ranking-chart"
+                        class="chart-container advanced-chart-container"
+                    >
+                        <div class="chart-loading-text">
+                            正在加载成本排名数据……
+                        </div>
+                    </div>
+                </article>
+
+                <!-- 推荐等级分布 -->
+                <article class="chart-card advanced-chart-card recommendation-card">
+                    <div class="chart-card-header">
+                        <div>
+                            <span class="chart-index">05</span>
+
+                            <h4>推荐等级分布</h4>
+
+                            <p>
+                                强烈推荐、推荐、观察和暂缓占比
+                            </p>
+                        </div>
+
+                        <span class="chart-tag">
+                            POLAR
+                        </span>
+                    </div>
+
+                    <div
+                        id="recommendation-chart"
+                        class="chart-container advanced-chart-container"
+                    >
+                        <div class="chart-loading-text">
+                            正在加载推荐等级数据……
+                        </div>
+                    </div>
+                </article>
+
+                <!-- 行业活动趋势 -->
+                <article class="chart-card advanced-chart-card activity-card">
+                    <div class="chart-card-header">
+                        <div>
+                            <span class="chart-index">06</span>
+
+                            <h4>行业活动趋势</h4>
+
+                            <p>
+                                各行业1月至12月权益活动变化
+                            </p>
+                        </div>
+
+                        <span class="chart-tag">
+                            LINE
+                        </span>
+                    </div>
+
+                    <div
+                        id="industry-activity-chart"
+                        class="chart-container advanced-chart-container"
+                    >
+                        <div class="chart-loading-text">
+                            正在加载行业趋势数据……
+                        </div>
+                    </div>
+                </article>
+
+                <!-- 行业综合雷达图 -->
+                <article class="chart-card advanced-chart-card radar-card">
+                    <div class="chart-card-header">
+                        <div>
+                            <span class="chart-index">07</span>
+
+                            <h4>行业综合雷达</h4>
+
+                            <p>
+                                五维指标评估各行业综合表现
+                            </p>
+                        </div>
+
+                        <span class="chart-tag">
+                            RADAR
+                        </span>
+                    </div>
+
+                    <div
+                        id="industry-radar-chart"
+                        class="chart-container advanced-chart-container"
+                    >
+                        <div class="chart-loading-text">
+                            正在加载行业雷达数据……
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
+
         <!-- 开发进度 -->
         <section class="development-panel">
             <div>
@@ -160,16 +295,17 @@
                     STOCKLAB DEVELOPMENT PROGRESS
                 </p>
 
-                <h3>第一组可视化图表建设完成</h3>
+               <h3>第二组进阶图表建设完成</h3>
+
 
                 <p>
-                    下一步将制作成本排名、季节活动趋势、推荐等级和行业雷达图。
+                成本排名、推荐等级、行业活动趋势和行业雷达图已经完成。
                 </p>
             </div>
 
             <div class="development-status">
                 <span>当前阶段</span>
-                <strong>03 / 09</strong>
+                <strong>05 / 09</strong>
             </div>
         </section>
 
@@ -186,18 +322,16 @@
             </div>
         </div>
 
-<footer>
-    StockLab · A股股东权益监控与分析系统
-</footer>
+        <!-- 页脚 -->
+        <footer>
+            StockLab · A股股东权益监控与分析系统
+        </footer>
     </main>
 
 
     <!-- Apache ECharts -->
-    <script
-        src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"
-    ></script>
-
-    <script src="/static/js/app.js?v=0.3.0"></script>
-    <script src="/static/js/charts.js?v=0.3.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
+    <script src="/static/js/app.js?v=0.4.4"></script>
+    <script src="/static/js/charts.js?v=0.4.8"></script>
 </body>
 </html>
