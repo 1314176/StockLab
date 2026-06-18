@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>{{ page_title }} - {{ system_name }}</title>
+
+    <link
+        rel="stylesheet"
+        href="/static/css/style.css"
+    >
+</head>
+
+<body>
+    <div class="stars"></div>
+
+    <main class="dashboard">
+        <header class="hero">
+            <div class="system-status">
+                <span class="status-dot"></span>
+                系统运行正常
+            </div>
+
+            <p class="eyebrow">
+                SHAREHOLDER BENEFITS ANALYZER
+            </p>
+
+            <h1>
+                {{ page_title }}
+            </h1>
+
+            <h2>
+                {{ system_name }}
+            </h2>
+
+            <p class="version">
+                {{ version }}
+            </p>
+        </header>
+
+        <section class="welcome-card">
+            <div class="card-glow"></div>
+
+            <p class="card-label">
+                STOCKLAB DEVELOPMENT STATUS
+            </p>
+
+            <h3>
+                基础服务启动成功
+            </h3>
+
+            <p class="description">
+                FastAPI、Jinja2模板和静态资源已经成功连接。
+            </p>
+
+            <div class="status-grid">
+                <div class="status-item">
+                    <span>Python后端</span>
+                    <strong>正常</strong>
+                </div>
+
+                <div class="status-item">
+                    <span>HTML模板</span>
+                    <strong>正常</strong>
+                </div>
+
+                <div class="status-item">
+                    <span>CSS样式</span>
+                    <strong>正常</strong>
+                </div>
+
+                <div class="status-item">
+                    <span>系统时间</span>
+                    <strong id="current-time">读取中</strong>
+                </div>
+            </div>
+        </section>
+
+        <footer>
+            StockLab · 从零开始构建属于你的量化监控系统
+        </footer>
+    </main>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

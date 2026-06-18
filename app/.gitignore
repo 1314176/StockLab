@@ -1,0 +1,33 @@
+# Created by venv; see https://docs.python.org/3/library/venv.html
+# Python虚拟环境
+.venv/
+
+# Python缓存
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 环境变量和密钥
+.env
+.env.*
+
+# 数据库运行文件
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+
+# 日志文件
+logs/*.log
+
+# 测试缓存
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 编辑器文件
+.vscode/
+.idea/
+
+# Windows系统文件
+Thumbs.db
+Desktop.ini
