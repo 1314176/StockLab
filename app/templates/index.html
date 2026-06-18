@@ -12,7 +12,7 @@
 
     <link
         rel="stylesheet"
-        href="/static/css/style.css"
+        href="/static/css/style.css?v=0.3.4"
     >
 </head>
 
@@ -20,72 +20,184 @@
     <div class="stars"></div>
 
     <main class="dashboard">
+        <!-- 顶部标题 -->
         <header class="hero">
-            <div class="system-status">
-                <span class="status-dot"></span>
-                系统运行正常
-            </div>
 
             <p class="eyebrow">
                 SHAREHOLDER BENEFITS ANALYZER
             </p>
 
-            <h1>
-                {{ page_title }}
-            </h1>
+            <h1>{{ page_title }}</h1>
 
-            <h2>
-                {{ system_name }}
-            </h2>
+            <h2>{{ system_name }}</h2>
 
-            <p class="version">
-                {{ version }}
-            </p>
+            <div class="header-meta">
+                <span>{{ version }}</span>
+
+                <span class="meta-divider"></span>
+
+                <span>
+                    数据更新时间：
+                    <strong id="data-updated-at">
+                        正在连接
+                    </strong>
+                </span>
+            </div>
         </header>
 
-        <section class="welcome-card">
-            <div class="card-glow"></div>
+        <!-- 实时行情栏 -->
+        <section class="ticker-strip">
+            <div class="ticker-heading">
+                <span class="ticker-live-dot"></span>
+                实时行情
+            </div>
 
-            <p class="card-label">
-                STOCKLAB DEVELOPMENT STATUS
-            </p>
-
-            <h3>
-                基础服务启动成功
-            </h3>
-
-            <p class="description">
-                FastAPI、Jinja2模板和静态资源已经成功连接。
-            </p>
-
-            <div class="status-grid">
-                <div class="status-item">
-                    <span>Python后端</span>
-                    <strong>正常</strong>
-                </div>
-
-                <div class="status-item">
-                    <span>HTML模板</span>
-                    <strong>正常</strong>
-                </div>
-
-                <div class="status-item">
-                    <span>CSS样式</span>
-                    <strong>正常</strong>
-                </div>
-
-                <div class="status-item">
-                    <span>系统时间</span>
-                    <strong id="current-time">读取中</strong>
+            <div class="ticker-viewport">
+                <div
+                    id="ticker-list"
+                    class="ticker-list"
+                >
+                    <div class="ticker-loading">
+                        正在加载行情数据……
+                    </div>
                 </div>
             </div>
         </section>
 
-        <footer>
-            StockLab · 从零开始构建属于你的量化监控系统
-        </footer>
+        <!-- 五个核心指标卡 -->
+        <section
+            id="metrics-grid"
+            class="metrics-grid"
+        >
+            <article class="metric-card loading-card"></article>
+            <article class="metric-card loading-card"></article>
+            <article class="metric-card loading-card"></article>
+            <article class="metric-card loading-card"></article>
+            <article class="metric-card loading-card"></article>
+        </section>
+
+        <!-- 第一组核心分析图表 -->
+        <section class="analysis-section">
+            <div class="section-title-row">
+                <div>
+                    <p class="section-eyebrow">
+                        BASIC ANALYTICS
+                    </p>
+
+                    <h3>基础权益分析</h3>
+
+                    <p class="section-description">
+                        从入场成本、权益价值和行业结构三个维度分析股票池。
+                    </p>
+                </div>
+
+                <div class="section-badge">
+                    第一层分析
+                </div>
+            </div>
+
+            <div class="charts-grid">
+                <!-- 散点图 -->
+                <article class="chart-card chart-card-wide">
+                    <div class="chart-card-header">
+                        <div>
+                            <span class="chart-index">01</span>
+                            <h4>成本与权益价值</h4>
+                            <p>100股成本与预计权益价值对比</p>
+                        </div>
+
+                        <span class="chart-tag">SCATTER</span>
+                    </div>
+
+                    <div
+                        id="cost-benefit-chart"
+                        class="chart-container"
+                    ></div>
+                </article>
+
+                <!-- 行业环形图 -->
+                <article class="chart-card">
+                    <div class="chart-card-header">
+                        <div>
+                            <span class="chart-index">02</span>
+                            <h4>行业分布</h4>
+                            <p>股票池行业数量占比</p>
+                        </div>
+
+                        <span class="chart-tag">PIE</span>
+                    </div>
+
+                    <div
+                        id="industry-chart"
+                        class="chart-container"
+                    ></div>
+                </article>
+
+                <!-- 成本区间柱状图 -->
+                <article class="chart-card">
+                    <div class="chart-card-header">
+                        <div>
+                            <span class="chart-index">03</span>
+                            <h4>成本区间</h4>
+                            <p>不同入场成本的股票数量</p>
+                        </div>
+
+                        <span class="chart-tag">BAR</span>
+                    </div>
+
+                    <div
+                        id="cost-range-chart"
+                        class="chart-container"
+                    ></div>
+                </article>
+            </div>
+        </section>
+
+        <!-- 开发进度 -->
+        <section class="development-panel">
+            <div>
+                <p class="panel-eyebrow">
+                    STOCKLAB DEVELOPMENT PROGRESS
+                </p>
+
+                <h3>第一组可视化图表建设完成</h3>
+
+                <p>
+                    下一步将制作成本排名、季节活动趋势、推荐等级和行业雷达图。
+                </p>
+            </div>
+
+            <div class="development-status">
+                <span>当前阶段</span>
+                <strong>03 / 09</strong>
+            </div>
+        </section>
+
+
+       <!-- 右下角系统状态 -->
+        <div class="system-status-row">
+            <div class="system-status floating-system-status">
+                <span class="status-dot"></span>
+
+                <span class="status-content">
+                    <strong>系统运行正常</strong>
+                    <small>StockLab Service Online</small>
+                </span>
+            </div>
+        </div>
+
+<footer>
+    StockLab · A股股东权益监控与分析系统
+</footer>
     </main>
 
-    <script src="/static/js/app.js"></script>
+
+    <!-- Apache ECharts -->
+    <script
+        src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"
+    ></script>
+
+    <script src="/static/js/app.js?v=0.3.0"></script>
+    <script src="/static/js/charts.js?v=0.3.0"></script>
 </body>
 </html>

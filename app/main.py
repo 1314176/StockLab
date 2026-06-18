@@ -3,6 +3,9 @@
 # @Author: MrWu
 # @File: main.py
 # @Software: PyCharm
+
+
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -11,35 +14,35 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 
-# app目录的绝对路径
+# 当前 app 文件夹的绝对路径
 BASE_DIR = Path(__file__).resolve().parent
 
 
-# 创建FastAPI应用
+# 创建 FastAPI 应用
 app = FastAPI(
     title="StockLab",
     description="A股股东权益监控与分析系统",
-    version="0.1.0",
+    version="0.2.0",
 )
 
 
-# 挂载CSS、JavaScript和图片等静态资源
+# 加载 CSS、JavaScript 等静态文件
 app.mount(
     "/static",
-    StaticFiles(directory=BASE_DIR / "static"),
+    StaticFiles(directory=str(BASE_DIR / "static")),
     name="static",
 )
 
 
-# 配置HTML模板目录
+# 加载 HTML 模板
 templates = Jinja2Templates(
-    directory=BASE_DIR / "templates"
+    directory=str(BASE_DIR / "templates")
 )
 
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
-    """StockLab首页。"""
+    """StockLab 首页。"""
 
     return templates.TemplateResponse(
         request=request,
@@ -47,7 +50,7 @@ async def home(request: Request):
         context={
             "page_title": "StockLab",
             "system_name": "A股股东权益监控系统",
-            "version": "V0.1.0",
+            "version": "V0.2.0",
         },
     )
 
@@ -59,5 +62,269 @@ async def health_check():
     return {
         "status": "ok",
         "message": "StockLab is running",
-        "version": "0.1.0",
+        "version": "0.2.0",
+    }
+
+
+@app.get("/api/dashboard/summary")
+async def dashboard_summary():
+    """
+    首页顶部行情和核心指标数据。
+
+    当前使用模拟数据，
+    后面再替换成真实股票行情。
+    """
+
+    return {
+        "status": "ok",
+        "updated_at": datetime.now().strftime(
+            "%Y-%m-%d %H:%M:%S"
+        ),
+        "tickers": [
+            {
+                "code": "000001",
+                "name": "平安银行",
+                "price": 11.58,
+                "change_percent": 1.31,
+            },
+            {
+                "code": "600519",
+                "name": "贵州茅台",
+                "price": 1468.20,
+                "change_percent": 0.82,
+            },
+            {
+                "code": "000858",
+                "name": "五粮液",
+                "price": 126.35,
+                "change_percent": -0.43,
+            },
+            {
+                "code": "600887",
+                "name": "伊利股份",
+                "price": 27.46,
+                "change_percent": 1.16,
+            },
+            {
+                "code": "300908",
+                "name": "仲景食品",
+                "price": 31.72,
+                "change_percent": -0.28,
+            },
+            {
+                "code": "601318",
+                "name": "中国平安",
+                "price": 48.91,
+                "change_percent": 0.56,
+            },
+        ],
+        "metrics": [
+            {
+                "key": "stock_count",
+                "label": "股票池数量",
+                "value": 55,
+                "unit": "只",
+                "description": "当前监控标的",
+                "trend": 3.8,
+            },
+            {
+                "key": "total_cost",
+                "label": "全部买入成本",
+                "value": 139070,
+                "unit": "元",
+                "description": "每只股票购买100股",
+                "trend": 1.6,
+            },
+            {
+                "key": "average_cost",
+                "label": "平均入场成本",
+                "value": 2528,
+                "unit": "元",
+                "description": "单只股票平均成本",
+                "trend": -0.5,
+            },
+            {
+                "key": "minimum_cost",
+                "label": "最低入场门槛",
+                "value": 170,
+                "unit": "元",
+                "description": "最低100股成本",
+                "trend": -1.2,
+            },
+            {
+                "key": "recommended_count",
+                "label": "推荐股票",
+                "value": 40,
+                "unit": "只",
+                "description": "推荐及强烈推荐",
+                "trend": 5.3,
+            },
+        ],
+    }
+
+
+@app.get("/api/dashboard/charts")
+async def dashboard_charts():
+    """
+    首页第一组图表数据。
+
+    当前为演示数据，后续会替换成数据库和真实股票池数据。
+    """
+
+    return {
+        "status": "ok",
+
+        # 成本与权益价值散点图
+        "scatter": [
+            {
+                "code": "300908",
+                "name": "仲景食品",
+                "industry": "食品",
+                "cost": 3172,
+                "benefit_value": 180,
+            },
+            {
+                "code": "600887",
+                "name": "伊利股份",
+                "industry": "食品",
+                "cost": 2746,
+                "benefit_value": 160,
+            },
+            {
+                "code": "002557",
+                "name": "洽洽食品",
+                "industry": "食品",
+                "cost": 2980,
+                "benefit_value": 145,
+            },
+            {
+                "code": "603288",
+                "name": "海天味业",
+                "industry": "食品",
+                "cost": 3820,
+                "benefit_value": 120,
+            },
+            {
+                "code": "000858",
+                "name": "五粮液",
+                "industry": "白酒",
+                "cost": 12635,
+                "benefit_value": 430,
+            },
+            {
+                "code": "000568",
+                "name": "泸州老窖",
+                "industry": "白酒",
+                "cost": 11820,
+                "benefit_value": 385,
+            },
+            {
+                "code": "600809",
+                "name": "山西汾酒",
+                "industry": "白酒",
+                "cost": 9730,
+                "benefit_value": 320,
+            },
+            {
+                "code": "000333",
+                "name": "美的集团",
+                "industry": "家电",
+                "cost": 6480,
+                "benefit_value": 230,
+            },
+            {
+                "code": "000651",
+                "name": "格力电器",
+                "industry": "家电",
+                "cost": 4180,
+                "benefit_value": 195,
+            },
+            {
+                "code": "600690",
+                "name": "海尔智家",
+                "industry": "家电",
+                "cost": 2680,
+                "benefit_value": 135,
+            },
+            {
+                "code": "600276",
+                "name": "恒瑞医药",
+                "industry": "医药",
+                "cost": 4620,
+                "benefit_value": 170,
+            },
+            {
+                "code": "000538",
+                "name": "云南白药",
+                "industry": "医药",
+                "cost": 5830,
+                "benefit_value": 260,
+            },
+            {
+                "code": "600085",
+                "name": "同仁堂",
+                "industry": "医药",
+                "cost": 4120,
+                "benefit_value": 215,
+            },
+            {
+                "code": "601888",
+                "name": "中国中免",
+                "industry": "旅游",
+                "cost": 7920,
+                "benefit_value": 280,
+            },
+            {
+                "code": "600054",
+                "name": "黄山旅游",
+                "industry": "旅游",
+                "cost": 1260,
+                "benefit_value": 110,
+            },
+            {
+                "code": "002707",
+                "name": "众信旅游",
+                "industry": "旅游",
+                "cost": 720,
+                "benefit_value": 75,
+            },
+            {
+                "code": "601633",
+                "name": "长城汽车",
+                "industry": "汽车",
+                "cost": 2380,
+                "benefit_value": 155,
+            },
+            {
+                "code": "002594",
+                "name": "比亚迪",
+                "industry": "汽车",
+                "cost": 9350,
+                "benefit_value": 345,
+            },
+        ],
+
+        # 行业分布环形图
+        "industry_distribution": [
+            {"name": "食品", "value": 10},
+            {"name": "医药", "value": 8},
+            {"name": "白酒", "value": 5},
+            {"name": "家电", "value": 6},
+            {"name": "旅游", "value": 5},
+            {"name": "汽车", "value": 7},
+            {"name": "科技", "value": 8},
+            {"name": "其他", "value": 6},
+        ],
+
+        # 成本区间柱状图
+        "cost_ranges": {
+            "categories": [
+                "500元以下",
+                "500-1000元",
+                "1000-2000元",
+                "2000-3000元",
+                "3000元以上",
+            ],
+            "values": [4, 9, 15, 13, 14],
+        },
     }
