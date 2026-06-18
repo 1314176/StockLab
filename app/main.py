@@ -8,7 +8,7 @@
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent
 # 创建 FastAPI 应用
 app = FastAPI(
     title="StockLab",
-    description="A股股东权益监控与分析系统",
+    description="A股股东收益监控与分析系统",
     version="0.4.0",
 )
 
@@ -39,6 +39,159 @@ templates = Jinja2Templates(
     directory=str(BASE_DIR / "templates")
 )
 
+# 股票明细演示数据
+STOCK_DETAIL_DATA = [
+    {
+        "code": "600519",
+        "name": "贵州茅台",
+        "industry": "白酒",
+        "price": 1468.20,
+        "change_percent": 0.82,
+        "cost_100": 146820,
+        "benefit_value": 980,
+        "recommendation": "强烈推荐",
+    },
+    {
+        "code": "000858",
+        "name": "五粮液",
+        "industry": "白酒",
+        "price": 126.35,
+        "change_percent": -0.43,
+        "cost_100": 12635,
+        "benefit_value": 430,
+        "recommendation": "推荐",
+    },
+    {
+        "code": "000568",
+        "name": "泸州老窖",
+        "industry": "白酒",
+        "price": 118.20,
+        "change_percent": 1.18,
+        "cost_100": 11820,
+        "benefit_value": 385,
+        "recommendation": "推荐",
+    },
+    {
+        "code": "600809",
+        "name": "山西汾酒",
+        "industry": "白酒",
+        "price": 97.30,
+        "change_percent": 0.65,
+        "cost_100": 9730,
+        "benefit_value": 320,
+        "recommendation": "观察",
+    },
+    {
+        "code": "002594",
+        "name": "比亚迪",
+        "industry": "汽车",
+        "price": 93.50,
+        "change_percent": 1.56,
+        "cost_100": 9350,
+        "benefit_value": 345,
+        "recommendation": "强烈推荐",
+    },
+    {
+        "code": "601888",
+        "name": "中国中免",
+        "industry": "旅游",
+        "price": 79.20,
+        "change_percent": -0.76,
+        "cost_100": 7920,
+        "benefit_value": 280,
+        "recommendation": "观察",
+    },
+    {
+        "code": "000333",
+        "name": "美的集团",
+        "industry": "家电",
+        "price": 64.80,
+        "change_percent": 0.94,
+        "cost_100": 6480,
+        "benefit_value": 230,
+        "recommendation": "推荐",
+    },
+    {
+        "code": "000538",
+        "name": "云南白药",
+        "industry": "医药",
+        "price": 58.30,
+        "change_percent": -0.38,
+        "cost_100": 5830,
+        "benefit_value": 260,
+        "recommendation": "推荐",
+    },
+    {
+        "code": "601318",
+        "name": "中国平安",
+        "industry": "金融",
+        "price": 48.91,
+        "change_percent": 0.56,
+        "cost_100": 4891,
+        "benefit_value": 185,
+        "recommendation": "观察",
+    },
+    {
+        "code": "600276",
+        "name": "恒瑞医药",
+        "industry": "医药",
+        "price": 46.20,
+        "change_percent": 1.22,
+        "cost_100": 4620,
+        "benefit_value": 170,
+        "recommendation": "推荐",
+    },
+    {
+        "code": "000651",
+        "name": "格力电器",
+        "industry": "家电",
+        "price": 41.80,
+        "change_percent": -0.52,
+        "cost_100": 4180,
+        "benefit_value": 195,
+        "recommendation": "推荐",
+    },
+    {
+        "code": "600085",
+        "name": "同仁堂",
+        "industry": "医药",
+        "price": 41.20,
+        "change_percent": 0.31,
+        "cost_100": 4120,
+        "benefit_value": 215,
+        "recommendation": "强烈推荐",
+    },
+    {
+        "code": "603288",
+        "name": "海天味业",
+        "industry": "食品",
+        "price": 38.20,
+        "change_percent": -1.08,
+        "cost_100": 3820,
+        "benefit_value": 120,
+        "recommendation": "暂缓",
+    },
+    {
+        "code": "300908",
+        "name": "仲景食品",
+        "industry": "食品",
+        "price": 31.72,
+        "change_percent": -0.28,
+        "cost_100": 3172,
+        "benefit_value": 180,
+        "recommendation": "推荐",
+    },
+    {
+        "code": "002557",
+        "name": "洽洽食品",
+        "industry": "食品",
+        "price": 29.80,
+        "change_percent": 0.73,
+        "cost_100": 2980,
+        "benefit_value": 145,
+        "recommendation": "观察",
+    },
+]
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
@@ -49,7 +202,7 @@ async def home(request: Request):
         name="index.html",
         context={
             "page_title": "StockLab",
-            "system_name": "A股股东权益监控系统",
+            "system_name": "A股股东收益监控系统",
             "version": "V0.4.0",
         },
     )
@@ -174,7 +327,7 @@ async def dashboard_charts():
     return {
         "status": "ok",
 
-        # 成本与权益价值散点图
+        # 成本与收益价值散点图
         "scatter": [
             {
                 "code": "300908",
@@ -470,7 +623,7 @@ async def dashboard_advanced_charts():
     {
         "name": "强烈推荐",
         "value": 16,
-        "description": "权益价值高、兑现稳定",
+        "description": "收益价值高、兑现稳定",
     },
     {
         "name": "推荐",
@@ -596,7 +749,7 @@ async def dashboard_advanced_charts():
             "industry_radar": {
         "indicators": [
             {
-                "name": "权益价值",
+                "name": "收益价值",
                 "max": 100,
             },
             {
@@ -670,5 +823,53 @@ async def dashboard_advanced_charts():
         ],
     },
 
+}
 
+@app.get("/api/stocks")
+async def get_stocks(
+    keyword: str = Query(default=""),
+    industry: str = Query(default="全部"),
+    recommendation: str = Query(default="全部"),
+):
+    """
+    获取股票明细列表。
+
+    支持按股票名称、股票代码、
+    行业和推荐等级进行筛选。
+    """
+
+    result = STOCK_DETAIL_DATA
+
+    # 去掉搜索词两侧多余空格
+    clean_keyword = keyword.strip().lower()
+
+    # 按股票代码或股票名称搜索
+    if clean_keyword:
+        result = [
+            stock
+            for stock in result
+            if clean_keyword in stock["code"].lower()
+            or clean_keyword in stock["name"].lower()
+        ]
+
+    # 按行业筛选
+    if industry != "全部":
+        result = [
+            stock
+            for stock in result
+            if stock["industry"] == industry
+        ]
+
+    # 按推荐等级筛选
+    if recommendation != "全部":
+        result = [
+            stock
+            for stock in result
+            if stock["recommendation"] == recommendation
+        ]
+
+    return {
+        "status": "ok",
+        "total": len(result),
+        "items": result,
     }

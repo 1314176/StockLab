@@ -12,7 +12,7 @@
 
     <link
     rel="stylesheet"
-    href="/static/css/style.css?v=0.4.3"
+    href="/static/css/style.css?v=0.5.0"
     >
 </head>
 
@@ -84,10 +84,10 @@
                         BASIC ANALYTICS
                     </p>
 
-                    <h3>基础权益分析</h3>
+                    <h3>基础收益分析</h3>
 
                     <p class="section-description">
-                        从入场成本、权益价值和行业结构三个维度分析股票池。
+                        从入场成本、收益价值和行业结构三个维度分析股票池。
                     </p>
                 </div>
 
@@ -102,8 +102,8 @@
                     <div class="chart-card-header">
                         <div>
                             <span class="chart-index">01</span>
-                            <h4>成本与权益价值</h4>
-                            <p>100股成本与预计权益价值对比</p>
+                            <h4>成本与收益价值</h4>
+                            <p>100股成本与预计收益价值对比</p>
                         </div>
 
                         <span class="chart-tag">SCATTER</span>
@@ -161,7 +161,7 @@
                         ADVANCED ANALYTICS
                     </p>
 
-                    <h3>进阶权益分析</h3>
+                    <h3>进阶收益分析</h3>
 
                     <p class="section-description">
                         分析股票成本排名、推荐等级、行业活动趋势和行业综合能力。
@@ -239,7 +239,7 @@
                             <h4>行业活动趋势</h4>
 
                             <p>
-                                各行业1月至12月权益活动变化
+                                各行业1月至12月收益活动变化
                             </p>
                         </div>
 
@@ -288,29 +288,213 @@
             </div>
         </section>
 
-        <!-- 开发进度 -->
-        <section class="development-panel">
-            <div>
-                <p class="panel-eyebrow">
-                    STOCKLAB DEVELOPMENT PROGRESS
-                </p>
+        <!-- 股票明细查询 -->
+        <section class="stock-section">
+            <!-- 区域标题 -->
+            <div class="section-title-row">
+                <div>
+                    <p class="section-eyebrow">
+                        STOCK DETAIL CENTER
+                    </p>
 
-               <h3>第二组进阶图表建设完成</h3>
+                    <h3>股票明细查询</h3>
 
+                    <p class="section-description">
+                        支持按股票名称、股票代码、行业和推荐等级筛选股票。
+                    </p>
+                </div>
 
-                <p>
-                成本排名、推荐等级、行业活动趋势和行业雷达图已经完成。
-                </p>
+                <div class="section-badge">
+                    股票数据库
+                </div>
             </div>
 
-            <div class="development-status">
-                <span>当前阶段</span>
-                <strong>05 / 09</strong>
+            <!-- 查询面板 -->
+            <div class="stock-filter-panel">
+                <!-- 股票名称或代码 -->
+                <label class="stock-filter-field stock-search-field">
+                    <span class="stock-filter-label">
+                        股票搜索
+                    </span>
+
+                    <input
+                        id="stock-search-input"
+                        class="stock-filter-input"
+                        type="search"
+                        placeholder="输入股票名称或代码"
+                        autocomplete="off"
+                    >
+                </label>
+
+                <!-- 行业筛选 -->
+                <label class="stock-filter-field">
+                    <span class="stock-filter-label">
+                        所属行业
+                    </span>
+
+                    <select
+                        id="stock-industry-select"
+                        class="stock-filter-select"
+                    >
+                        <option value="全部">
+                            全部行业
+                        </option>
+
+                        <option value="白酒">
+                            白酒
+                        </option>
+
+                        <option value="食品">
+                            食品
+                        </option>
+
+                        <option value="医药">
+                            医药
+                        </option>
+
+                        <option value="家电">
+                            家电
+                        </option>
+
+                        <option value="汽车">
+                            汽车
+                        </option>
+
+                        <option value="旅游">
+                            旅游
+                        </option>
+
+                        <option value="金融">
+                            金融
+                        </option>
+                    </select>
+                </label>
+
+                <!-- 推荐等级筛选 -->
+                <label class="stock-filter-field">
+                    <span class="stock-filter-label">
+                        推荐等级
+                    </span>
+
+                    <select
+                        id="stock-recommendation-select"
+                        class="stock-filter-select"
+                    >
+                        <option value="全部">
+                            全部等级
+                        </option>
+
+                        <option value="强烈推荐">
+                            强烈推荐
+                        </option>
+
+                        <option value="推荐">
+                            推荐
+                        </option>
+
+                        <option value="观察">
+                            观察
+                        </option>
+
+                        <option value="暂缓">
+                            暂缓
+                        </option>
+                    </select>
+                </label>
+
+                <!-- 操作按钮 -->
+                <div class="stock-filter-actions">
+                    <button
+                        id="stock-search-button"
+                        class="stock-filter-button stock-search-button"
+                        type="button"
+                    >
+                        查询股票
+                    </button>
+
+                    <button
+                        id="stock-reset-button"
+                        class="stock-filter-button stock-reset-button"
+                        type="button"
+                    >
+                        重置条件
+                    </button>
+                </div>
+            </div>
+
+            <!-- 查询结果信息 -->
+            <div class="stock-table-toolbar">
+                <div>
+                    <span class="stock-result-title">
+                        查询结果
+                    </span>
+
+                    <span
+                        id="stock-result-count"
+                        class="stock-result-count"
+                    >
+                        正在读取股票数据
+                    </span>
+                </div>
+
+                <div class="stock-table-hint">
+                    数据来源：StockLab 股票池
+                </div>
+            </div>
+
+            <!-- 股票明细表 -->
+            <div class="stock-table-card">
+                <div class="stock-table-scroll">
+                    <table class="stock-table">
+                        <thead>
+                            <tr>
+                                <th>股票</th>
+                                <th>行业</th>
+                                <th>最新价格</th>
+                                <th>涨跌幅</th>
+                                <th>100股成本</th>
+                                <th>收益价值</th>
+                                <th>推荐等级</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="stock-table-body">
+                            <tr>
+                                <td
+                                    class="stock-table-loading"
+                                    colspan="7"
+                                >
+                                    正在加载股票明细数据……
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </section>
 
+        <!-- 开发进度 -->
+        <section class="development-panel">
+        <div>
+            <p class="panel-eyebrow">
+                STOCKLAB DEVELOPMENT PROGRESS
+            </p>
 
-       <!-- 右下角系统状态 -->
+            <h3>股票明细查询功能建设完成</h3>
+
+            <p>
+                股票搜索、行业筛选、推荐等级筛选和明细表格已经全部完成。
+            </p>
+        </div>
+
+        <div class="development-status">
+            <span>当前阶段</span>
+            <strong>06 / 09</strong>
+        </div>
+</section>
+
+
+       <!-- 右下角系统运行状态 -->
         <div class="system-status-row">
             <div class="system-status floating-system-status">
                 <span class="status-dot"></span>
@@ -324,14 +508,14 @@
 
         <!-- 页脚 -->
         <footer>
-            StockLab · A股股东权益监控与分析系统
+            StockLab · A股股东收益监控与分析系统
         </footer>
     </main>
 
 
     <!-- Apache ECharts -->
     <script src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
-    <script src="/static/js/app.js?v=0.4.4"></script>
+    <script src="/static/js/app.js?v=0.5.1"></script>
     <script src="/static/js/charts.js?v=0.4.8"></script>
 </body>
 </html>

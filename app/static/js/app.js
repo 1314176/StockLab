@@ -1,5 +1,8 @@
 const dashboardApiUrl = "/api/dashboard/summary";
 
+const stockApiUrl = "/api/stocks";
+
+
 
 function formatNumber(value) {
     return new Intl.NumberFormat("zh-CN").format(value);
@@ -12,6 +15,15 @@ function formatChangePercent(value) {
     return `${sign}${value.toFixed(2)}%`;
 }
 
+function formatPrice(value) {
+    return new Intl.NumberFormat(
+        "zh-CN",
+        {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        }
+    ).format(value);
+}
 
 function renderTickers(tickers) {
     const tickerList = document.getElementById("ticker-list");
@@ -148,6 +160,7 @@ function renderDashboardError(message) {
 }
 
 
+// 首页数据请求
 async function loadDashboardSummary() {
     try {
         const response = await fetch(
@@ -179,6 +192,399 @@ async function loadDashboardSummary() {
         );
     }
 }
+
+// 推荐等级样式
+function getRecommendationClass(
+    recommendation
+) {
+    const classMap = {
+        "强烈推荐": "recommendation-strong",
+        "推荐": "recommendation-normal",
+        "观察": "recommendation-watch",
+        "暂缓": "recommendation-pause"
+    };
+
+    return classMap[recommendation]
+        || "recommendation-normal";
+}
+
+// 表格渲染
+function renderStockTable(items) {
+    const tableBody = document.getElementById(
+        "stock-table-body"
+    );
+
+    if (!tableBody) {
+        return;
+    }
+
+    /*
+     * 没有匹配结果时，
+     * 显示一行空状态提示。
+     */
+    if (!items.length) {
+        tableBody.innerHTML = `
+            <tr>
+                <td
+                    class="stock-table-loading"
+                    colspan="7"
+                >
+                    没有找到符合当前条件的股票
+                </td>
+            </tr>
+        `;
+
+        return;
+    }
+
+    tableBody.innerHTML = items.map(
+        (stock) => {
+            const changeClass =
+                stock.change_percent >= 0
+                    ? "stock-change-up"
+                    : "stock-change-down";
+
+            const recommendationClass =
+                getRecommendationClass(
+                    stock.recommendation
+                );
+
+            return `
+                <tr>
+                    <td>
+                        <div class="stock-cell-main">
+                            <strong>
+                                ${stock.name}
+                            </strong>
+
+                            <span class="stock-code">
+                                ${stock.code}
+                            </span>
+                        </div>
+                    </td>
+
+                    <td>
+                        ${stock.industry}
+                    </td>
+
+                    <td class="stock-price">
+                        ¥${formatPrice(stock.price)}
+                    </td>
+
+                    <td class="${changeClass}">
+                        ${formatChangePercent(
+                            stock.change_percent
+                        )}
+                    </td>
+
+                    <td class="stock-cost">
+                        ¥${formatNumber(
+                            stock.cost_100
+                        )}
+                    </td>
+
+                    <td class="stock-benefit-value">
+                        ¥${formatNumber(
+                            stock.benefit_value
+                        )}
+                    </td>
+
+                    <td>
+                        <span
+                            class="
+                                stock-recommendation-badge
+                                ${recommendationClass}
+                            "
+                        >
+                            ${stock.recommendation}
+                        </span>
+                    </td>
+                </tr>
+            `;
+        }
+    ).join("");
+}
+
+// 结果数量
+function renderStockResultCount(total) {
+    const countElement = document.getElementById(
+        "stock-result-count"
+    );
+
+    if (!countElement) {
+        return;
+    }
+
+    countElement.textContent =
+        `共找到 ${total} 只股票`;
+}
+
+// 加载状态
+function renderStockLoading() {
+    const tableBody = document.getElementById(
+        "stock-table-body"
+    );
+
+    const countElement = document.getElementById(
+        "stock-result-count"
+    );
+
+    if (countElement) {
+        countElement.textContent =
+            "正在查询股票数据";
+    }
+
+    if (tableBody) {
+        tableBody.innerHTML = `
+            <tr>
+                <td
+                    class="stock-table-loading"
+                    colspan="7"
+                >
+                    正在加载股票明细数据……
+                </td>
+            </tr>
+        `;
+    }
+}
+
+// 错误状态
+function renderStockError(message) {
+    const tableBody = document.getElementById(
+        "stock-table-body"
+    );
+
+    const countElement = document.getElementById(
+        "stock-result-count"
+    );
+
+    if (countElement) {
+        countElement.textContent =
+            "股票数据加载失败";
+    }
+
+    if (tableBody) {
+        tableBody.innerHTML = `
+            <tr>
+                <td
+                    class="stock-table-loading"
+                    colspan="7"
+                >
+                    ${message}
+                </td>
+            </tr>
+        `;
+    }
+}
+
+// 股票接口请求
+async function loadStocks() {
+    const searchInput = document.getElementById(
+        "stock-search-input"
+    );
+
+    const industrySelect = document.getElementById(
+        "stock-industry-select"
+    );
+
+    const recommendationSelect =
+        document.getElementById(
+            "stock-recommendation-select"
+        );
+
+    if (
+        !searchInput
+        || !industrySelect
+        || !recommendationSelect
+    ) {
+        return;
+    }
+
+    /*
+     * 读取当前查询条件。
+     */
+    const keyword = searchInput.value.trim();
+
+    const industry = industrySelect.value;
+
+    const recommendation =
+        recommendationSelect.value;
+
+    /*
+     * 使用 URLSearchParams 生成查询参数。
+     */
+    const queryParams = new URLSearchParams();
+
+    if (keyword) {
+        queryParams.set(
+            "keyword",
+            keyword
+        );
+    }
+
+    if (industry !== "全部") {
+        queryParams.set(
+            "industry",
+            industry
+        );
+    }
+
+    if (recommendation !== "全部") {
+        queryParams.set(
+            "recommendation",
+            recommendation
+        );
+    }
+
+    const queryString =
+        queryParams.toString();
+
+    const requestUrl = queryString
+        ? `${stockApiUrl}?${queryString}`
+        : stockApiUrl;
+
+    renderStockLoading();
+
+    try {
+        const response = await fetch(
+            requestUrl,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `股票接口请求失败：HTTP ${response.status}`
+            );
+        }
+
+        const data = await response.json();
+
+        renderStockTable(data.items);
+
+        renderStockResultCount(data.total);
+    } catch (error) {
+        console.error(
+            "Stock loading error:",
+            error
+        );
+
+        renderStockError(
+            "无法读取股票数据，请检查后端终端。"
+        );
+    }
+}
+
+// 重置查询
+function resetStockFilters() {
+    const searchInput = document.getElementById(
+        "stock-search-input"
+    );
+
+    const industrySelect = document.getElementById(
+        "stock-industry-select"
+    );
+
+    const recommendationSelect =
+        document.getElementById(
+            "stock-recommendation-select"
+        );
+
+    if (searchInput) {
+        searchInput.value = "";
+    }
+
+    if (industrySelect) {
+        industrySelect.value = "全部";
+    }
+
+    if (recommendationSelect) {
+        recommendationSelect.value = "全部";
+    }
+
+    loadStocks();
+}
+
+// 绑定按钮和筛选事件
+function initializeStockFilters() {
+    const searchInput = document.getElementById(
+        "stock-search-input"
+    );
+
+    const industrySelect = document.getElementById(
+        "stock-industry-select"
+    );
+
+    const recommendationSelect =
+        document.getElementById(
+            "stock-recommendation-select"
+        );
+
+    const searchButton = document.getElementById(
+        "stock-search-button"
+    );
+
+    const resetButton = document.getElementById(
+        "stock-reset-button"
+    );
+
+    /*
+     * 点击“查询股票”按钮。
+     */
+    if (searchButton) {
+        searchButton.addEventListener(
+            "click",
+            loadStocks
+        );
+    }
+
+    /*
+     * 点击“重置条件”按钮。
+     */
+    if (resetButton) {
+        resetButton.addEventListener(
+            "click",
+            resetStockFilters
+        );
+    }
+
+    /*
+     * 搜索框中按回车键执行查询。
+     */
+    if (searchInput) {
+        searchInput.addEventListener(
+            "keydown",
+            (event) => {
+                if (event.key === "Enter") {
+                    loadStocks();
+                }
+            }
+        );
+    }
+
+    /*
+     * 选择行业后立即查询。
+     */
+    if (industrySelect) {
+        industrySelect.addEventListener(
+            "change",
+            loadStocks
+        );
+    }
+
+    /*
+     * 选择推荐等级后立即查询。
+     */
+    if (recommendationSelect) {
+        recommendationSelect.addEventListener(
+            "change",
+            loadStocks
+        );
+    }
+}
+
+
 
 /**
  * 开启实时行情栏的横向拖动功能。
@@ -304,14 +710,20 @@ function enableTickerDragScroll() {
 }
 
 /*
- * 先开启行情栏拖动，
- * 再向后端请求行情数据。
+ * 初始化页面交互。
  */
 enableTickerDragScroll();
 
+initializeStockFilters();
+
+/*
+ * 页面第一次打开时加载数据。
+ */
 loadDashboardSummary();
 
-/* 每30秒重新读取一次数据 */
+loadStocks();
+
+/* 每30秒重新读取一次首页数据 */
 setInterval(
     loadDashboardSummary,
     30000
