@@ -1611,3 +1611,878 @@ footer {
         display: none;
     }
 }
+
+/* =====================================
+   股票表格右侧工具栏
+===================================== */
+
+.stock-table-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.stock-page-size-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+
+    color: #6f8da4;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.stock-page-size-select {
+    height: 32px;
+    padding: 0 28px 0 10px;
+
+    color: #dff4ff;
+    font-family:
+        "Microsoft YaHei",
+        "Segoe UI",
+        Arial,
+        sans-serif;
+    font-size: 11px;
+
+    cursor: pointer;
+    outline: none;
+
+    border: 1px solid rgba(68, 221, 255, 0.20);
+    border-radius: 7px;
+
+    background-color: rgba(5, 18, 39, 0.92);
+
+    transition:
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.stock-page-size-select:hover,
+.stock-page-size-select:focus {
+    border-color: rgba(68, 221, 255, 0.55);
+
+    box-shadow:
+        0 0 0 3px rgba(68, 221, 255, 0.05);
+}
+
+.stock-page-size-select option {
+    color: #dff4ff;
+    background: #07152d;
+}
+
+
+/* =====================================
+   可点击排序表头
+===================================== */
+
+.stock-sort-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+
+    margin: 0;
+    padding: 0;
+
+    color: #6f8da4;
+    font: inherit;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 1px;
+    white-space: nowrap;
+
+    cursor: pointer;
+
+    border: 0;
+    outline: none;
+    background: transparent;
+
+    transition:
+        color 0.2s ease,
+        text-shadow 0.2s ease;
+}
+
+.stock-sort-button:hover {
+    color: #c9efff;
+
+    text-shadow:
+        0 0 12px rgba(68, 221, 255, 0.25);
+}
+
+.stock-sort-button:focus-visible {
+    color: var(--cyan);
+
+    outline:
+        1px solid rgba(68, 221, 255, 0.45);
+    outline-offset: 5px;
+    border-radius: 3px;
+}
+
+.stock-sort-button.is-active {
+    color: var(--cyan);
+}
+
+.stock-sort-icon {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+
+    width: 15px;
+    height: 15px;
+
+    color: #57768e;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+
+    border: 1px solid rgba(78, 145, 195, 0.16);
+    border-radius: 4px;
+
+    background: rgba(68, 221, 255, 0.025);
+}
+
+.stock-sort-button:hover .stock-sort-icon,
+.stock-sort-button.is-active .stock-sort-icon {
+    color: var(--cyan);
+
+    border-color: rgba(68, 221, 255, 0.35);
+
+    background: rgba(68, 221, 255, 0.07);
+}
+
+
+/* =====================================
+   股票分页区域
+===================================== */
+
+.stock-pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+
+    gap: 9px;
+
+    margin-top: 16px;
+    padding: 4px 0;
+}
+
+.stock-pagination-button {
+    min-width: 68px;
+    height: 36px;
+    padding: 0 14px;
+
+    color: #8eabc1;
+    font-family:
+        "Microsoft YaHei",
+        "Segoe UI",
+        Arial,
+        sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+
+    cursor: pointer;
+
+    border: 1px solid rgba(80, 142, 190, 0.22);
+    border-radius: 8px;
+
+    background:
+        linear-gradient(
+            145deg,
+            rgba(10, 31, 59, 0.82),
+            rgba(5, 17, 38, 0.88)
+        );
+
+    transition:
+        color 0.2s ease,
+        border-color 0.2s ease,
+        background 0.2s ease,
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.stock-pagination-button:hover:not(:disabled) {
+    color: #dff7ff;
+
+    transform: translateY(-2px);
+
+    border-color: rgba(68, 221, 255, 0.48);
+
+    background: rgba(68, 221, 255, 0.08);
+
+    box-shadow:
+        0 8px 22px rgba(0, 0, 0, 0.22),
+        0 0 18px rgba(68, 221, 255, 0.06);
+}
+
+.stock-pagination-button:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.stock-pagination-button:disabled {
+    color: #3e576b;
+
+    cursor: not-allowed;
+
+    border-color: rgba(80, 121, 151, 0.10);
+
+    background: rgba(5, 14, 31, 0.48);
+
+    opacity: 0.55;
+}
+
+.stock-pagination-info {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+
+    min-width: 105px;
+    height: 36px;
+    padding: 0 13px;
+
+    color: #6e8ba1;
+    font-size: 11px;
+
+    border: 1px solid rgba(68, 221, 255, 0.15);
+    border-radius: 8px;
+
+    background: rgba(68, 221, 255, 0.035);
+}
+
+.stock-pagination-info strong {
+    color: var(--cyan);
+    font-family: Consolas, monospace;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+
+/* =====================================
+   分页和平板适配
+===================================== */
+
+@media (max-width: 760px) {
+    .stock-table-toolbar-right {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .stock-pagination {
+        gap: 7px;
+    }
+
+    .stock-pagination-button {
+        min-width: 62px;
+        padding: 0 10px;
+    }
+}
+
+
+/* =====================================
+   分页手机端适配
+===================================== */
+
+@media (max-width: 480px) {
+    .stock-table-toolbar-right {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 9px;
+    }
+
+    .stock-page-size-field {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .stock-pagination {
+        display: grid;
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+
+    .stock-pagination-info {
+        grid-column: 1 / -1;
+        grid-row: 1;
+
+        width: 100%;
+    }
+
+    .stock-pagination-button {
+        width: 100%;
+    }
+}
+
+/* =========================
+   今日市场复盘
+   ========================= */
+
+.market-review-section {
+    width: min(1180px, calc(100% - 40px));
+    margin: 36px auto 28px;
+}
+
+.market-review-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 16px;
+}
+
+.market-review-heading h2 {
+    margin: 5px 0 0;
+    color: #eaf6ff;
+    font-size: 28px;
+    line-height: 1.2;
+}
+
+.market-review-description {
+    margin: 7px 0 0;
+    color: #718da6;
+    font-size: 13px;
+}
+
+.market-review-date {
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border: 1px solid rgba(174, 91, 255, 0.35);
+    border-radius: 999px;
+    color: #c887ff;
+    background: rgba(91, 39, 145, 0.14);
+    font-size: 12px;
+}
+
+.market-review-summary,
+.market-hot-sector-panel {
+    border: 1px solid rgba(61, 178, 255, 0.22);
+    border-radius: 18px;
+    background:
+        linear-gradient(
+            135deg,
+            rgba(10, 35, 66, 0.96),
+            rgba(5, 17, 41, 0.96)
+        );
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.025);
+}
+
+.market-review-summary {
+    padding: 24px;
+}
+
+.market-review-sentence {
+    margin: 0;
+    color: #b7cee0;
+    font-size: 17px;
+    line-height: 1.9;
+}
+
+.market-turnover-link {
+    padding: 0 4px;
+    border: 0;
+    border-bottom: 1px dashed rgba(68, 221, 255, 0.7);
+    color: #44ddff;
+    background: transparent;
+    font: inherit;
+    font-size: 22px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.market-turnover-link:hover {
+    color: #8cecff;
+    border-bottom-color: #8cecff;
+}
+
+.market-turnover-change {
+    font-weight: 700;
+}
+
+.market-turnover-change.is-up {
+    color: #ff657c;
+}
+
+.market-turnover-change.is-down {
+    color: #39dfbf;
+}
+
+.market-turnover-change.is-neutral {
+    color: #829bb1;
+}
+
+.market-board-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 22px;
+}
+
+.market-board-stat {
+    min-width: 0;
+    padding: 17px 18px;
+    border: 1px solid rgba(61, 178, 255, 0.14);
+    border-radius: 13px;
+    background: rgba(3, 16, 38, 0.48);
+}
+
+.market-board-stat span {
+    display: block;
+    color: #7692aa;
+    font-size: 12px;
+}
+
+.market-board-stat strong {
+    display: block;
+    margin-top: 7px;
+    color: #eef9ff;
+    font-size: 27px;
+    line-height: 1;
+}
+
+.market-board-stat small {
+    display: block;
+    margin-top: 9px;
+    color: #506c84;
+    font-size: 10px;
+}
+
+.market-hot-sector-panel {
+    margin-top: 16px;
+    padding: 22px;
+}
+
+.market-hot-sector-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 16px;
+}
+
+.market-hot-sector-heading span {
+    color: #44ddff;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+}
+
+.market-hot-sector-heading h3 {
+    margin: 5px 0 0;
+    color: #eaf6ff;
+    font-size: 19px;
+}
+
+.market-hot-sector-heading small {
+    color: #607d96;
+    font-size: 11px;
+}
+
+.market-hot-sector-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.market-hot-sector-card {
+    min-width: 0;
+    padding: 18px;
+    border: 1px solid rgba(61, 178, 255, 0.16);
+    border-radius: 14px;
+    background:
+        linear-gradient(
+            145deg,
+            rgba(12, 42, 77, 0.72),
+            rgba(5, 18, 42, 0.72)
+        );
+}
+
+.market-hot-sector-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.market-hot-sector-rank {
+    color: #44ddff;
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.market-hot-sector-share {
+    padding: 4px 8px;
+    border-radius: 999px;
+    color: #bd83ff;
+    background: rgba(153, 79, 255, 0.12);
+    font-size: 10px;
+}
+
+.market-hot-sector-name {
+    margin: 12px 0 0;
+    min-height: 48px;
+    color: #eaf6ff;
+    font-size: 15px;
+    line-height: 1.55;
+}
+
+.market-hot-sector-turnover {
+    margin-top: 15px;
+}
+
+.market-hot-sector-turnover span {
+    color: #65829a;
+    font-size: 11px;
+}
+
+.market-hot-sector-turnover strong {
+    display: block;
+    margin-top: 5px;
+    color: #44ddff;
+    font-size: 24px;
+}
+
+.market-hot-stock-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 15px;
+}
+
+.market-hot-stock-chip {
+    padding: 5px 8px;
+    border: 1px solid rgba(61, 178, 255, 0.12);
+    border-radius: 7px;
+    color: #8fa8bc;
+    background: rgba(2, 13, 31, 0.45);
+    font-size: 10px;
+}
+
+.market-review-loading,
+.market-review-error {
+    grid-column: 1 / -1;
+    padding: 36px 20px;
+    text-align: center;
+    color: #6d89a1;
+}
+
+.market-review-error {
+    color: #ff657c;
+}
+
+@media (max-width: 980px) {
+    .market-board-stat-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .market-hot-sector-list {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 760px) {
+    .market-review-section {
+        width: calc(100% - 28px);
+        margin-top: 28px;
+    }
+
+    .market-review-heading,
+    .market-hot-sector-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .market-review-summary,
+    .market-hot-sector-panel {
+        padding: 18px;
+    }
+
+    .market-review-sentence {
+        font-size: 14px;
+    }
+
+    .market-turnover-link {
+        font-size: 18px;
+    }
+
+    .market-board-stat-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+    .market-board-stat {
+        padding: 14px;
+    }
+
+    .market-board-stat strong {
+        font-size: 23px;
+    }
+}
+
+/* =========================
+   热点行业股票横向卡片
+   ========================= */
+
+.market-hot-stock-sections {
+    display: grid;
+    gap: 22px;
+    margin-top: 22px;
+}
+
+.market-hot-stock-group {
+    min-width: 0;
+    padding: 22px;
+    border: 1px solid rgba(61, 178, 255, 0.22);
+    border-radius: 18px;
+    background:
+        linear-gradient(
+            135deg,
+            rgba(10, 35, 66, 0.96),
+            rgba(5, 17, 41, 0.96)
+        );
+}
+
+.market-hot-stock-group-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 18px;
+}
+
+.market-hot-stock-group-eyebrow {
+    margin: 0;
+    color: #44ddff;
+    font-size: 10px;
+    letter-spacing: 0.2em;
+}
+
+.market-hot-stock-group-title {
+    margin: 6px 0 0;
+    color: #eaf6ff;
+    font-size: 20px;
+    line-height: 1.4;
+}
+
+.market-hot-stock-group-summary {
+    flex-shrink: 0;
+    color: #718da6;
+    font-size: 11px;
+    line-height: 1.7;
+    text-align: right;
+}
+
+.market-hot-stock-track {
+    display: flex;
+    gap: 14px;
+    width: 100%;
+    padding: 2px 2px 14px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-behavior: smooth;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
+    scrollbar-color:
+        rgba(68, 221, 255, 0.35)
+        rgba(5, 18, 42, 0.55);
+}
+
+.market-hot-stock-track::-webkit-scrollbar {
+    height: 7px;
+}
+
+.market-hot-stock-track::-webkit-scrollbar-track {
+    border-radius: 999px;
+    background: rgba(5, 18, 42, 0.55);
+}
+
+.market-hot-stock-track::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: rgba(68, 221, 255, 0.35);
+}
+
+.market-hot-stock-card {
+    flex: 0 0 270px;
+    min-width: 270px;
+    overflow: hidden;
+    border: 1px solid rgba(61, 178, 255, 0.16);
+    border-radius: 15px;
+    background:
+        linear-gradient(
+            155deg,
+            rgba(12, 42, 77, 0.82),
+            rgba(4, 15, 36, 0.92)
+        );
+    transition:
+        transform 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.market-hot-stock-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(68, 221, 255, 0.4);
+    box-shadow:
+        0 14px 32px rgba(0, 0, 0, 0.2),
+        0 0 22px rgba(68, 221, 255, 0.06);
+}
+
+.market-hot-stock-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 15px 16px 0;
+}
+
+.market-hot-stock-rank {
+    color: #44ddff;
+    font-family: monospace;
+    font-size: 11px;
+}
+
+.market-hot-stock-code {
+    color: #607d96;
+    font-family: monospace;
+    font-size: 10px;
+}
+
+.market-hot-stock-name-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px 14px;
+}
+
+.market-hot-stock-name {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: #eef9ff;
+    font-size: 17px;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.market-hot-stock-change {
+    flex-shrink: 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.market-hot-stock-change.is-up {
+    color: #ff657c;
+}
+
+.market-hot-stock-change.is-down {
+    color: #39dfbf;
+}
+
+.market-hot-stock-change.is-neutral {
+    color: #829bb1;
+}
+
+.market-hot-stock-kline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 112px;
+    margin: 0 14px;
+    border: 1px dashed rgba(61, 178, 255, 0.16);
+    border-radius: 10px;
+    color: #4f6d86;
+    background:
+        linear-gradient(
+            180deg,
+            rgba(10, 36, 66, 0.32),
+            rgba(3, 14, 33, 0.26)
+        );
+    font-size: 11px;
+}
+
+.market-hot-stock-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    margin-top: 14px;
+    border-top: 1px solid rgba(61, 178, 255, 0.1);
+    background: rgba(61, 178, 255, 0.08);
+}
+
+.market-hot-stock-metric {
+    min-width: 0;
+    padding: 11px 13px;
+    background: rgba(5, 18, 42, 0.96);
+}
+
+.market-hot-stock-metric span {
+    display: block;
+    color: #58758d;
+    font-size: 9px;
+}
+
+.market-hot-stock-metric strong {
+    display: block;
+    margin-top: 5px;
+    overflow: hidden;
+    color: #cfe6f5;
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.market-hot-stock-limit-info {
+    padding: 13px 15px;
+    border-top: 1px solid rgba(61, 178, 255, 0.1);
+}
+
+.market-hot-stock-limit-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: #7894ad;
+    font-size: 10px;
+}
+
+.market-hot-stock-limit-reason {
+    min-height: 38px;
+    margin: 8px 0 0;
+    color: #a7bfd1;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.market-hot-stock-limit-tag {
+    padding: 3px 7px;
+    border: 1px solid rgba(255, 101, 124, 0.24);
+    border-radius: 999px;
+    color: #ff7188;
+    background: rgba(255, 101, 124, 0.08);
+    font-size: 9px;
+}
+
+@media (max-width: 760px) {
+    .market-hot-stock-group {
+        padding: 17px 14px;
+    }
+
+    .market-hot-stock-group-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .market-hot-stock-group-summary {
+        text-align: left;
+    }
+
+    .market-hot-stock-card {
+        flex-basis: 245px;
+        min-width: 245px;
+    }
+
+    .market-hot-stock-kline {
+        height: 96px;
+    }
+}

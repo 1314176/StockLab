@@ -12,7 +12,7 @@
 
     <link
     rel="stylesheet"
-    href="/static/css/style.css?v=0.5.0"
+    href="/static/css/style.css?v=0.6.4"
     >
 </head>
 
@@ -74,6 +74,156 @@
             <article class="metric-card loading-card"></article>
             <article class="metric-card loading-card"></article>
             <article class="metric-card loading-card"></article>
+        </section>
+
+        <!-- 今日市场复盘 -->
+        <section
+            id="market-review-section"
+            class="market-review-section"
+        >
+            <div class="market-review-heading">
+                <div>
+                    <p class="section-eyebrow">
+                        MARKET DAILY REVIEW
+                    </p>
+
+                    <h2>
+                        今日市场复盘
+                    </h2>
+
+                    <p class="market-review-description">
+                        两市成交额、热点行业和涨跌停结构概览。
+                    </p>
+                </div>
+
+                <span
+                    id="market-review-date"
+                    class="market-review-date"
+                >
+                    正在读取复盘日期
+                </span>
+            </div>
+
+            <div class="market-review-summary">
+                <p class="market-review-sentence">
+                    今日两市成交额为
+
+                    <button
+                        id="market-turnover-link"
+                        class="market-turnover-link"
+                        type="button"
+                        title="查看两市成交额趋势"
+                    >
+                        --
+                    </button>
+
+                    ，较昨日
+
+                    <span
+                        id="market-turnover-change"
+                        class="market-turnover-change is-neutral"
+                    >
+                        暂无上一交易日数据
+                    </span>
+                    。
+                </p>
+
+                <div class="market-board-stat-grid">
+                    <article class="market-board-stat">
+                        <span>
+                            涨停
+                        </span>
+
+                        <strong id="market-limit-up-count">
+                            --
+                        </strong>
+
+                        <small>
+                            当日封板股票
+                        </small>
+                    </article>
+
+                    <article class="market-board-stat">
+                        <span>
+                            二连板
+                        </span>
+
+                        <strong id="market-second-board-count">
+                            --
+                        </strong>
+
+                        <small>
+                            连续2个交易日涨停
+                        </small>
+                    </article>
+
+                    <article class="market-board-stat">
+                        <span>
+                            三连板及以上
+                        </span>
+
+                        <strong id="market-high-board-count">
+                            --
+                        </strong>
+
+                        <small>
+                            高度连板股票
+                        </small>
+                    </article>
+
+                    <article class="market-board-stat">
+                        <span>
+                            跌停
+                        </span>
+
+                        <strong id="market-limit-down-count">
+                            --
+                        </strong>
+
+                        <small>
+                            当日跌停股票
+                        </small>
+                    </article>
+                </div>
+            </div>
+
+            <div class="market-hot-sector-panel">
+                <div class="market-hot-sector-heading">
+                    <div>
+                        <span>
+                            TURNOVER HOT SECTORS
+                        </span>
+
+                        <h3>
+                            成交额热点行业 TOP3
+                        </h3>
+                    </div>
+
+                    <small>
+                        按行业成交额从高到低排列
+                    </small>
+                </div>
+
+                <div
+                    id="market-hot-sector-list"
+                    class="market-hot-sector-list"
+                >
+                    <div class="market-review-loading">
+                        正在加载热点行业……
+                    </div>
+                </div>
+            </div>
+
+            <!-- 热点行业股票卡片 -->
+            <div
+                id="market-hot-stock-sections"
+                class="market-hot-stock-sections"
+            >
+                <div class="market-review-loading">
+                    正在加载热点行业股票……
+                </div>
+            </div>
+
         </section>
 
         <!-- 第一组核心分析图表 -->
@@ -333,40 +483,12 @@
                     </span>
 
                     <select
-                        id="stock-industry-select"
-                        class="stock-filter-select"
+                    id="stock-industry-select"
+                    class="stock-filter-select"
                     >
-                        <option value="全部">
-                            全部行业
-                        </option>
-
-                        <option value="白酒">
-                            白酒
-                        </option>
-
-                        <option value="食品">
-                            食品
-                        </option>
-
-                        <option value="医药">
-                            医药
-                        </option>
-
-                        <option value="家电">
-                            家电
-                        </option>
-
-                        <option value="汽车">
-                            汽车
-                        </option>
-
-                        <option value="旅游">
-                            旅游
-                        </option>
-
-                        <option value="金融">
-                            金融
-                        </option>
+                    <option value="全部">
+                        正在加载行业……
+                    </option>
                     </select>
                 </label>
 
@@ -437,9 +559,36 @@
                     </span>
                 </div>
 
-                <div class="stock-table-hint">
-                    数据来源：StockLab 股票池
-                </div>
+                <div class="stock-table-toolbar-right">
+    <label class="stock-page-size-field">
+        <span>每页显示</span>
+
+        <select
+            id="stock-page-size-select"
+            class="stock-page-size-select"
+        >
+            <option value="5">
+                5条
+            </option>
+
+            <option value="10" selected>
+                10条
+            </option>
+
+            <option value="15">
+                15条
+            </option>
+
+            <option value="20">
+                20条
+            </option>
+        </select>
+    </label>
+
+    <div class="stock-table-hint">
+        数据来源：StockLab 股票池
+    </div>
+</div>
             </div>
 
             <!-- 股票明细表 -->
@@ -448,13 +597,98 @@
                     <table class="stock-table">
                         <thead>
                             <tr>
-                                <th>股票</th>
-                                <th>行业</th>
-                                <th>最新价格</th>
-                                <th>涨跌幅</th>
-                                <th>100股成本</th>
-                                <th>收益价值</th>
-                                <th>推荐等级</th>
+                                <th>
+                                    <button
+                                        class="stock-sort-button"
+                                        type="button"
+                                        data-sort-by="name"
+                                    >
+                                        股票
+
+                                        <span
+                                            class="stock-sort-icon"
+                                            data-sort-icon="name"
+                                        >
+                                            ↕
+                                        </span>
+                                    </button>
+                                </th>
+
+                                <th>
+                                    行业
+                                </th>
+
+                                <th>
+                                    <button
+                                        class="stock-sort-button"
+                                        type="button"
+                                        data-sort-by="price"
+                                    >
+                                        最新价格
+
+                                        <span
+                                            class="stock-sort-icon"
+                                            data-sort-icon="price"
+                                        >
+                                            ↕
+                                        </span>
+                                    </button>
+                                </th>
+
+                                <th>
+                                    <button
+                                        class="stock-sort-button"
+                                        type="button"
+                                        data-sort-by="change_percent"
+                                    >
+                                        涨跌幅
+
+                                        <span
+                                            class="stock-sort-icon"
+                                            data-sort-icon="change_percent"
+                                        >
+                                            ↕
+                                        </span>
+                                    </button>
+                                </th>
+
+                                <th>
+                                    <button
+                                        class="stock-sort-button"
+                                        type="button"
+                                        data-sort-by="cost_100"
+                                    >
+                                        100股成本
+
+                                        <span
+                                            class="stock-sort-icon"
+                                            data-sort-icon="cost_100"
+                                        >
+                                            ↓
+                                        </span>
+                                    </button>
+                                </th>
+
+                                <th>
+                                    <button
+                                        class="stock-sort-button"
+                                        type="button"
+                                        data-sort-by="benefit_value"
+                                    >
+                                        收益价值
+
+                                        <span
+                                            class="stock-sort-icon"
+                                            data-sort-icon="benefit_value"
+                                        >
+                                            ↕
+                                        </span>
+                                    </button>
+                                </th>
+
+                                <th>
+                                    推荐等级
+                                </th>
                             </tr>
                         </thead>
 
@@ -470,6 +704,56 @@
                         </tbody>
                     </table>
                 </div>
+            </div>
+                    <!-- 股票分页 -->
+            <div class="stock-pagination">
+                <button
+                    id="stock-first-page-button"
+                    class="stock-pagination-button"
+                    type="button"
+                >
+                    首页
+                </button>
+
+                <button
+                    id="stock-previous-page-button"
+                    class="stock-pagination-button"
+                    type="button"
+                >
+                    上一页
+                </button>
+
+                <div class="stock-pagination-info">
+                    <span>第</span>
+
+                    <strong id="stock-current-page">
+                        1
+                    </strong>
+
+                    <span>/</span>
+
+                    <strong id="stock-total-pages">
+                        1
+                    </strong>
+
+                    <span>页</span>
+                </div>
+
+                <button
+                    id="stock-next-page-button"
+                    class="stock-pagination-button"
+                    type="button"
+                >
+                    下一页
+                </button>
+
+                <button
+                    id="stock-last-page-button"
+                    class="stock-pagination-button"
+                    type="button"
+                >
+                    末页
+                </button>
             </div>
         </section>
 
@@ -515,7 +799,7 @@
 
     <!-- Apache ECharts -->
     <script src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
-    <script src="/static/js/app.js?v=0.5.1"></script>
-    <script src="/static/js/charts.js?v=0.4.8"></script>
+    <script src="/static/js/app.js?v=0.7.7"></script>
+    <script src="/static/js/charts.js?v=0.5.4"></script>
 </body>
 </html>

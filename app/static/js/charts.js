@@ -3,6 +3,17 @@ const chartsApiUrl = "/api/dashboard/charts";
 const advancedChartsApiUrl =
     "/api/dashboard/advanced-charts";
 
+const industryDistributionApiUrl =
+    "/api/stocks/industry-distribution?limit=10";
+
+const costDistributionApiUrl =
+    "/api/stocks/cost-distribution";
+
+const costRankingApiUrl =
+    "/api/stocks/cost-ranking?limit=15";
+
+const recommendationDistributionApiUrl =
+    "/api/stocks/recommendation-distribution";
 
 const chartInstances = {};
 
@@ -164,10 +175,11 @@ function renderCostBenefitChart(items) {
         },
 
         grid: {
-            top: 55,
-            right: 24,
-            bottom: 48,
-            left: 64
+            top: 48,
+            right: 18,
+            bottom: 58,
+            left: 42,
+            containLabel: true
         },
 
         xAxis: {
@@ -350,9 +362,10 @@ function renderCostRangeChart(data) {
             },
             axisLabel: {
                 color: "#7894ad",
-                fontSize: 9,
+                fontSize: 8,
                 interval: 0,
-                rotate: 25
+                rotate: 25,
+                margin: 12
             }
         },
 
@@ -1230,6 +1243,467 @@ function renderIndustryRadarChart(data) {
     });
 }
 
+// 真实行业图
+function renderRealIndustryDistributionChart(
+    data
+) {
+    const chart = getChartInstance(
+        "industry-chart"
+    );
+
+    if (!chart) {
+        return;
+    }
+
+    /*
+     * 计算前10个行业包含的股票数量。
+     */
+    const topIndustryCount =
+        data.items.reduce(
+            (total, item) => {
+                return total + item.value;
+            },
+            0
+        );
+
+    /*
+     * 没有进入前10名的行业，
+     * 统一合并为“其他行业”。
+     */
+    const otherIndustryCount =
+        Math.max(
+            data.total_stock_count
+            - topIndustryCount,
+            0
+        );
+
+    /*
+     * 转换为 ECharts 饼图数据。
+     */
+    const chartData = data.items.map(
+        (item) => {
+            return {
+                name: item.display_name,
+                value: item.value,
+                percentage:
+                    item.percentage
+            };
+        }
+    );
+
+    if (otherIndustryCount > 0) {
+        const otherPercentage = (
+            otherIndustryCount
+            / data.total_stock_count
+            * 100
+        );
+
+        chartData.push(
+            {
+                name: "其他行业",
+                value: otherIndustryCount,
+                percentage: Number(
+                    otherPercentage.toFixed(2)
+                )
+            }
+        );
+    }
+
+    chart.setOption(
+        {
+            animationDuration: 900,
+
+            color: chartColors,
+
+            tooltip: {
+                trigger: "item",
+
+                backgroundColor:
+                    "rgba(5, 15, 35, 0.96)",
+
+                borderColor:
+                    "rgba(68, 221, 255, 0.35)",
+
+                textStyle: {
+                    color: "#e9f7ff"
+                },
+
+                formatter(params) {
+                    const item = params.data;
+
+                    return `
+                        <strong>${item.name}</strong>
+                        <br>
+                        股票数量：${item.value} 只
+                        <br>
+                        全市场占比：${item.percentage}%
+                    `;
+                }
+            },
+
+            title: {
+                text: String(
+                    data.total_stock_count
+                ),
+
+                subtext: "沪深股票总数",
+
+                left: "center",
+                top: "34%",
+
+                textStyle: {
+                    color: "#eef8ff",
+                    fontSize: 30,
+                    fontWeight: 700
+                },
+
+                subtextStyle: {
+                    color: "#6e8aa2",
+                    fontSize: 10
+                }
+            },
+
+            legend: {
+                type: "scroll",
+
+                bottom: 5,
+                left: "center",
+                right: 12,
+
+                itemWidth: 9,
+                itemHeight: 9,
+                itemGap: 12,
+
+                pageIconColor:
+                    "#44ddff",
+
+                pageIconInactiveColor:
+                    "#38526a",
+
+                pageTextStyle: {
+                    color: "#7894ad"
+                },
+
+                textStyle: {
+                    color: "#829bb1",
+                    fontSize: 9
+                },
+
+                formatter(name) {
+                    if (name.length > 14) {
+                        return (
+                            `${name.slice(0, 14)}…`
+                        );
+                    }
+
+                    return name;
+                }
+            },
+
+            series: [
+                {
+                    name: "行业分布",
+                    type: "pie",
+
+                    radius: [
+                        "42%",
+                        "68%"
+                    ],
+
+                    center: [
+                        "50%",
+                        "43%"
+                    ],
+
+                    minAngle: 2,
+                    padAngle: 2,
+
+                    itemStyle: {
+                        borderRadius: 5,
+                        borderColor: "#071226",
+                        borderWidth: 2
+                    },
+
+                    label: {
+                        show: false
+                    },
+
+                    emphasis: {
+                        scale: true,
+                        scaleSize: 8,
+
+                        label: {
+                            show: true,
+                            color: "#e9f7ff",
+                            fontSize: 10,
+
+                            formatter(params) {
+                                return (
+                                    `${params.name}\n`
+                                    + `${params.value}只`
+                                );
+                            }
+                        },
+
+                        itemStyle: {
+                            shadowBlur: 20,
+
+                            shadowColor:
+                                "rgba(68, 221, 255, 0.25)"
+                        }
+                    },
+
+                    data: chartData
+                }
+            ]
+        },
+
+        /*
+         * true 表示清除原来的演示图配置，
+         * 再使用真实行业数据重新绘制。
+         */
+        true
+    );
+}
+
+// 添加真实成本区间图渲染函数
+function renderRealCostDistributionChart(
+    data
+) {
+    const chart = getChartInstance(
+        "cost-range-chart"
+    );
+
+    if (!chart) {
+        console.error(
+            "没有找到成本区间图容器：cost-range-chart"
+        );
+
+        return;
+    }
+
+    const categoryLabels = data.items.map(
+        (item) => item.label
+    );
+
+    const seriesData = data.items.map(
+        (item) => {
+            return {
+                value: item.value,
+                label: item.label,
+                percentage: item.percentage
+            };
+        }
+    );
+
+    chart.setOption(
+        {
+            animationDuration: 900,
+
+            grid: {
+                top: 48,
+                right: 28,
+                bottom: 58,
+                left: 55,
+                containLabel: true
+            },
+
+            tooltip: {
+                trigger: "axis",
+
+                axisPointer: {
+                    type: "shadow",
+
+                    shadowStyle: {
+                        color:
+                            "rgba(68, 221, 255, 0.05)"
+                    }
+                },
+
+                backgroundColor:
+                    "rgba(5, 15, 35, 0.96)",
+
+                borderColor:
+                    "rgba(68, 221, 255, 0.35)",
+
+                textStyle: {
+                    color: "#e9f7ff"
+                },
+
+                formatter(params) {
+                    const currentItem =
+                        params[0].data;
+
+                    return `
+                        <strong>
+                            ${currentItem.label}
+                        </strong>
+                        <br>
+                        股票数量：
+                        ${currentItem.value} 只
+                        <br>
+                        全市场占比：
+                        ${currentItem.percentage}%
+                    `;
+                }
+            },
+
+            xAxis: {
+                type: "category",
+
+                data: categoryLabels,
+
+                axisTick: {
+                    show: false
+                },
+
+                axisLine: {
+                    lineStyle: {
+                        color:
+                            "rgba(93, 143, 184, 0.35)"
+                    }
+                },
+
+                axisLabel: {
+                    color: "#7894ad",
+                    fontSize: 9,
+                    interval: 0,
+                    rotate: 20
+                }
+            },
+
+            yAxis: {
+                type: "value",
+
+                name: "股票数量（只）",
+
+                nameTextStyle: {
+                    color: "#66839a",
+                    fontSize: 9,
+                    padding: [
+                        0,
+                        0,
+                        8,
+                        0
+                    ]
+                },
+
+                axisLine: {
+                    show: false
+                },
+
+                axisTick: {
+                    show: false
+                },
+
+                axisLabel: {
+                    color: "#66839a",
+                    fontSize: 9
+                },
+
+                splitLine: {
+                    lineStyle: {
+                        color:
+                            "rgba(93, 143, 184, 0.10)",
+                        type: "dashed"
+                    }
+                }
+            },
+
+            series: [
+                {
+                    name: "股票数量",
+                    type: "bar",
+
+                    data: seriesData,
+
+                    barMinWidth: 14,
+                    barMaxWidth: 26,
+                    barCategoryGap: "42%",
+
+                    showBackground: true,
+
+                    backgroundStyle: {
+                        color:
+                            "rgba(68, 221, 255, 0.035)",
+                        borderRadius: [
+                            7,
+                            7,
+                            0,
+                            0
+                        ]
+                    },
+
+                    itemStyle: {
+                        borderRadius: [
+                            7,
+                            7,
+                            0,
+                            0
+                        ],
+
+                        color:
+                            new echarts.graphic
+                                .LinearGradient(
+                                    0,
+                                    0,
+                                    0,
+                                    1,
+                                    [
+                                        {
+                                            offset: 0,
+                                            color:
+                                                "#44ddff"
+                                        },
+                                        {
+                                            offset: 0.55,
+                                            color:
+                                                "#4d8dff"
+                                        },
+                                        {
+                                            offset: 1,
+                                            color:
+                                                "#6f5cff"
+                                        }
+                                    ]
+                                )
+                    },
+
+                    label: {
+                        show: true,
+                        position: "top",
+                        distance: 7,
+
+                        color: "#cfeeff",
+                        fontSize: 10,
+
+                        formatter(params) {
+                            return String(
+                                params.data.value
+                            );
+                        }
+                    },
+
+                    emphasis: {
+                        itemStyle: {
+                            shadowBlur: 22,
+
+                            shadowColor:
+                                "rgba(68, 221, 255, 0.30)"
+                        }
+                    }
+                }
+            ]
+        },
+
+        /*
+         * 完全清除原来的演示配置，
+         * 使用数据库统计结果重新绘制。
+         */
+        true
+    );
+}
+
 // 错误处理
 function showChartsError(message) {
     const chartIds = [
@@ -1251,6 +1725,298 @@ function showChartsError(message) {
     });
 }
 
+async function loadRealIndustryDistribution() {
+    const chart = getChartInstance(
+        "industry-chart"
+    );
+
+    if (!chart) {
+        console.error(
+            "没有找到行业分布图容器：industry-chart"
+        );
+
+        return;
+    }
+
+    chart.showLoading(
+        "default",
+        {
+            text: "正在读取真实行业数据……",
+            color: "#44ddff",
+            textColor: "#7894ad",
+            maskColor:
+                "rgba(4, 14, 32, 0.45)"
+        }
+    );
+
+    try {
+        const response = await fetch(
+            industryDistributionApiUrl,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `行业分布接口请求失败：HTTP ${response.status}`
+            );
+        }
+
+        const data =
+            await response.json();
+
+        if (
+            data.status !== "ok"
+            || !Array.isArray(data.items)
+        ) {
+            throw new Error(
+                "行业分布接口返回格式不正确"
+            );
+        }
+
+        chart.hideLoading();
+
+        renderRealIndustryDistributionChart(
+            data
+        );
+    } catch (error) {
+        chart.hideLoading();
+
+        console.error(
+            "Industry distribution loading error:",
+            error
+        );
+
+        chart.setOption(
+            {
+                title: {
+                    text: "行业数据加载失败",
+                    left: "center",
+                    top: "45%",
+
+                    textStyle: {
+                        color: "#ff657c",
+                        fontSize: 13
+                    }
+                },
+
+                series: []
+            },
+            true
+        );
+    }
+}
+
+async function loadRealCostDistribution() {
+    const chart = getChartInstance(
+        "cost-range-chart"
+    );
+
+    if (!chart) {
+        console.error(
+            "没有找到成本区间图容器：cost-range-chart"
+        );
+
+        return;
+    }
+
+    chart.showLoading(
+        "default",
+        {
+            text: "正在读取真实成本区间数据……",
+            color: "#44ddff",
+            textColor: "#7894ad",
+            maskColor:
+                "rgba(4, 14, 32, 0.45)"
+        }
+    );
+
+    try {
+        const response = await fetch(
+            costDistributionApiUrl,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `成本区间接口请求失败：HTTP ${response.status}`
+            );
+        }
+
+        const data =
+            await response.json();
+
+        if (
+            data.status !== "ok"
+            || !Array.isArray(data.items)
+        ) {
+            throw new Error(
+                "成本区间接口返回格式不正确"
+            );
+        }
+
+        chart.hideLoading();
+
+        renderRealCostDistributionChart(
+            data
+        );
+    } catch (error) {
+        chart.hideLoading();
+
+        console.error(
+            "Cost distribution loading error:",
+            error
+        );
+
+        chart.setOption(
+            {
+                title: {
+                    text: "成本区间数据加载失败",
+                    left: "center",
+                    top: "45%",
+
+                    textStyle: {
+                        color: "#ff657c",
+                        fontSize: 13
+                    }
+                },
+
+                series: []
+            },
+            true
+        );
+    }
+}
+
+async function loadRealRecommendationDistribution() {
+    try {
+        const response = await fetch(
+            recommendationDistributionApiUrl,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `推荐等级接口请求失败：HTTP ${response.status}`
+            );
+        }
+
+        const data =
+            await response.json();
+
+        if (
+            data.status !== "ok"
+            || !Array.isArray(data.items)
+        ) {
+            throw new Error(
+                "推荐等级接口返回格式不正确"
+            );
+        }
+
+        /*
+         * 复用现有的推荐等级环形图。
+         */
+        renderRecommendationChart(
+            data.items
+        );
+    } catch (error) {
+        console.error(
+            "Recommendation distribution loading error:",
+            error
+        );
+    }
+}
+
+async function loadRealCostRanking() {
+    const chart = getChartInstance(
+        "cost-ranking-chart"
+    );
+
+    if (!chart) {
+        console.error(
+            "没有找到成本排名图容器：cost-ranking-chart"
+        );
+
+        return;
+    }
+
+    chart.showLoading(
+        "default",
+        {
+            text: "正在读取真实成本排名……",
+            color: "#44ddff",
+            textColor: "#7894ad",
+            maskColor:
+                "rgba(4, 14, 32, 0.45)"
+        }
+    );
+
+    try {
+        const response = await fetch(
+            costRankingApiUrl,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `成本排名接口请求失败：HTTP ${response.status}`
+            );
+        }
+
+        const data =
+            await response.json();
+
+        if (
+            data.status !== "ok"
+            || !Array.isArray(data.items)
+        ) {
+            throw new Error(
+                "成本排名接口返回格式不正确"
+            );
+        }
+
+        chart.hideLoading();
+
+        /*
+         * 复用已有的横向柱状图渲染函数。
+         */
+        renderCostRankingChart(
+            data.items
+        );
+    } catch (error) {
+        chart.hideLoading();
+
+        console.error(
+            "Cost ranking loading error:",
+            error
+        );
+
+        chart.setOption(
+            {
+                title: {
+                    text: "成本排名数据加载失败",
+                    left: "center",
+                    top: "45%",
+
+                    textStyle: {
+                        color: "#ff657c",
+                        fontSize: 13
+                    }
+                },
+
+                series: []
+            },
+            true
+        );
+    }
+}
 
 async function loadDashboardCharts() {
     if (typeof echarts === "undefined") {
@@ -1380,6 +2146,29 @@ window.addEventListener("resize", () => {
 });
 
 
-loadDashboardCharts();
+async function initializeStockLabCharts() {
+    /*
+     * 先加载原来的基础图表。
+     */
+    await loadDashboardCharts();
 
-loadAdvancedCharts();
+    /*
+     * 再等待原来的进阶演示图绘制完成。
+     */
+    await loadAdvancedCharts();
+
+    /*
+     * 最后用数据库真实数据覆盖对应图表。
+     */
+    await Promise.all(
+    [
+        loadRealIndustryDistribution(),
+        loadRealCostDistribution(),
+        loadRealCostRanking(),
+        loadRealRecommendationDistribution()
+        ]
+    );
+}
+
+
+initializeStockLabCharts();

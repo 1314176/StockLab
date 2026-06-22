@@ -8,7 +8,31 @@
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+)
+
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+
+from app.models import (
+    MarketDailyReview,
+    SectorDailyReview,
+    Stock,
+    StockDailyReview,
+)
+
+from app.services.hot_stock_kline_service import (
+    build_hot_stock_kline_payload,
+    load_hot_stock_kline_cache,
+)
+
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -25,14 +49,12 @@ app = FastAPI(
     version="0.4.0",
 )
 
-
 # 加载 CSS、JavaScript 等静态文件
 app.mount(
     "/static",
     StaticFiles(directory=str(BASE_DIR / "static")),
     name="static",
 )
-
 
 # 加载 HTML 模板
 templates = Jinja2Templates(
@@ -482,6 +504,7 @@ async def dashboard_charts():
         },
     }
 
+
 @ app.get("/api/dashboard/advanced-charts")
 async def dashboard_advanced_charts():
     """
@@ -825,51 +848,1157 @@ async def dashboard_advanced_charts():
 
 }
 
+## 添加批量K线接口
+@app.get(
+    "/api/market-review/hot-stock-klines"
+)
+def get_market_review_hot_stock_klines(
+    days: int = Query(
+        default=20,
+        ge=10,
+        le=60,
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    批量返回热点行业股票日K线。
+
+    默认返回最近20个交易日。
+    """
+
+    latest_trade_date = db.scalar(
+        select(
+            MarketDailyReview.trade_date
+        )
+        .order_by(
+            MarketDailyReview
+            .trade_date
+            .desc()
+        )
+        .limit(1)
+    )
+
+    if latest_trade_date is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "暂无市场复盘数据，"
+                "请先生成每日市场复盘。"
+            ),
+        )
+
+    try:
+        cached_payload = (
+            load_hot_stock_kline_cache()
+        )
+
+        cache_is_current = (
+                cached_payload is not None
+                and cached_payload.get(
+            "trade_date"
+        )
+                == latest_trade_date.isoformat()
+                and int(
+            cached_payload.get(
+                "days",
+                0,
+            )
+        )
+                == days
+        )
+
+        if cache_is_current:
+            return cached_payload
+
+        return (
+            build_hot_stock_kline_payload(
+                database_session=db,
+                trade_date=(
+                    latest_trade_date
+                ),
+                days=days,
+            )
+        )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error),
+        ) from error
+
+## 添加今日市场复盘接口
+@app.get("/api/market-review/today")
+async def get_today_market_review(
+    db: Session = Depends(get_db),
+):
+    """
+    返回数据库中最新一日的市场复盘。
+
+    包含：
+    1. 两市成交额及较上一个交易日变化
+    2. 涨跌停和连板统计
+    3. 成交额热点行业TOP3
+    4. 每个热点行业表现最好的10只股票
+    """
+
+    # 查询数据库中最新的复盘日期。
+    latest_trade_date = db.scalar(
+        select(
+            func.max(
+                MarketDailyReview.trade_date
+            )
+        )
+    )
+
+    if latest_trade_date is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "暂无市场复盘数据，"
+                "请先运行市场复盘生成服务。"
+            ),
+        )
+
+    # 查询最新日期的市场汇总。
+    market_review = db.scalar(
+        select(MarketDailyReview)
+        .where(
+            MarketDailyReview.trade_date
+            == latest_trade_date
+        )
+    )
+
+    if market_review is None:
+        raise HTTPException(
+            status_code=404,
+            detail="未找到最新市场复盘记录。",
+        )
+
+    # 查询成交额排名前三的热点行业。
+    top_sectors = list(
+        db.scalars(
+            select(SectorDailyReview)
+            .where(
+                SectorDailyReview.trade_date
+                == latest_trade_date
+            )
+            .order_by(
+                SectorDailyReview
+                .turnover_rank
+                .asc()
+            )
+            .limit(3)
+        ).all()
+    )
+
+    # 涨停数量最多的三个行业。
+    top_limit_up_sectors = list(
+        db.scalars(
+            select(SectorDailyReview)
+            .where(
+                SectorDailyReview.trade_date
+                == latest_trade_date,
+
+                SectorDailyReview.limit_up_count
+                > 0,
+            )
+            .order_by(
+                SectorDailyReview
+                .limit_up_count
+                .desc(),
+
+                SectorDailyReview
+                .turnover
+                .desc(),
+            )
+            .limit(3)
+        ).all()
+    )
+
+    # 跌停数量最多的三个行业。
+    top_limit_down_sectors = list(
+        db.scalars(
+            select(SectorDailyReview)
+            .where(
+                SectorDailyReview.trade_date
+                == latest_trade_date,
+
+                SectorDailyReview.limit_down_count
+                > 0,
+            )
+            .order_by(
+                SectorDailyReview
+                .limit_down_count
+                .desc(),
+
+                SectorDailyReview
+                .turnover
+                .desc(),
+            )
+            .limit(3)
+        ).all()
+    )
+
+    def format_industry_name(
+        industry_name: str,
+    ) -> str:
+        """
+        将 C39计算机制造业
+        显示为 C39 计算机制造业。
+        """
+
+        if (
+            len(industry_name) >= 4
+            and industry_name[0].isalpha()
+            and industry_name[1:3].isdigit()
+        ):
+            return (
+                f"{industry_name[:3]} "
+                f"{industry_name[3:]}"
+            )
+
+        return industry_name
+
+    limit_up_sector_items = [
+        {
+            "industry":
+                sector.industry,
+
+            "industry_display":
+                format_industry_name(
+                    sector.industry
+                ),
+
+            "count":
+                sector.limit_up_count,
+        }
+        for sector in top_limit_up_sectors
+    ]
+
+    limit_down_sector_items = [
+        {
+            "industry":
+                sector.industry,
+
+            "industry_display":
+                format_industry_name(
+                    sector.industry
+                ),
+
+            "count":
+                sector.limit_down_count,
+        }
+        for sector in top_limit_down_sectors
+    ]
+
+    sector_items = []
+
+    for sector in top_sectors:
+        # 行业内按照涨幅和成交额筛选前10只。
+        sector_stocks = list(
+            db.scalars(
+                select(StockDailyReview)
+                .where(
+                    StockDailyReview.trade_date
+                    == latest_trade_date,
+
+                    StockDailyReview.industry
+                    == sector.industry,
+                )
+                .order_by(
+                    StockDailyReview
+                    .change_percent
+                    .desc(),
+
+                    StockDailyReview
+                    .amount
+                    .desc(),
+
+                    StockDailyReview
+                    .code
+                    .asc(),
+                )
+                .limit(10)
+            ).all()
+        )
+
+        stock_items = []
+
+        for rank, stock in enumerate(
+            sector_stocks,
+            start=1,
+        ):
+            stock_items.append(
+                {
+                    "rank": rank,
+                    "code": stock.code,
+                    "name": stock.name,
+                    "industry":
+                        stock.industry,
+
+                    "industry_display":
+                        format_industry_name(
+                            stock.industry
+                        ),
+
+                    "latest_price":
+                        stock.latest_price,
+
+                    "change_percent":
+                        stock.change_percent,
+
+                    "total_market_value":
+                        stock.total_market_value,
+
+                    "amount":
+                        stock.amount,
+
+                    "turnover_rate":
+                        stock.turnover_rate,
+
+                    "volume_ratio":
+                        stock.volume_ratio,
+
+                    "shareholder_count":
+                        stock.shareholder_count,
+
+                    "estimated_control_rate":
+                        stock.estimated_control_rate,
+
+                    "main_net_inflow":
+                        stock.main_net_inflow,
+
+                    "limit_up_count_10d":
+                        stock.limit_up_count_10d,
+
+                    "limit_streak":
+                        stock.limit_streak,
+
+                    "is_limit_up":
+                        stock.is_limit_up,
+
+                    "is_limit_down":
+                        stock.is_limit_down,
+
+                    "limit_reason":
+                        stock.limit_reason,
+
+                    # K线数据下一步单独接入。
+                    "kline": [],
+                }
+            )
+
+        sector_items.append(
+            {
+                "rank":
+                    sector.turnover_rank,
+
+                "industry":
+                    sector.industry,
+
+                "industry_display":
+                    format_industry_name(
+                        sector.industry
+                    ),
+
+                "turnover":
+                    sector.turnover,
+
+                "turnover_yi":
+                    round(
+                        sector.turnover
+                        / 100_000_000,
+                        2,
+                    ),
+
+                "turnover_share":
+                    sector.turnover_share,
+
+                "limit_up_count":
+                    sector.limit_up_count,
+
+                "limit_down_count":
+                    sector.limit_down_count,
+
+                "top_stocks":
+                    stock_items,
+            }
+        )
+
+    return {
+        "status": "ok",
+
+        "trade_date":
+            latest_trade_date.isoformat(),
+
+        "market_summary": {
+            "total_turnover":
+                market_review.total_turnover,
+
+            "total_turnover_yi":
+                round(
+                    market_review.total_turnover
+                    / 100_000_000,
+                    2,
+                ),
+
+            "previous_turnover":
+                market_review.previous_turnover,
+
+            "previous_turnover_yi": (
+                round(
+                    market_review.previous_turnover
+                    / 100_000_000,
+                    2,
+                )
+                if market_review.previous_turnover
+                is not None
+                else None
+            ),
+
+            "turnover_change":
+                market_review.turnover_change,
+
+            "turnover_change_yi": (
+                round(
+                    market_review.turnover_change
+                    / 100_000_000,
+                    2,
+                )
+                if market_review.turnover_change
+                is not None
+                else None
+            ),
+
+            "turnover_change_percent":
+                market_review
+                .turnover_change_percent,
+
+            "limit_up_count":
+                market_review.limit_up_count,
+
+            "second_board_count":
+                market_review
+                .second_board_count,
+
+            "high_board_count":
+                market_review.high_board_count,
+
+            "limit_down_count":
+                market_review.limit_down_count,
+
+            "updated_at": (
+                market_review
+                .updated_at
+                .isoformat(
+                    sep=" ",
+                    timespec="seconds",
+                )
+                if market_review.updated_at
+                else None
+            ),
+        },
+
+        "limit_distribution": {
+            "limit_up_sectors":
+                limit_up_sector_items,
+
+            "limit_down_sectors":
+                limit_down_sector_items,
+        },
+
+        "top_sectors":
+            sector_items,
+    }
+
+## 添加推荐等级分布接口
+@app.get("/api/stocks/recommendation-distribution")
+async def get_stock_recommendation_distribution(
+    db: Session = Depends(get_db),
+):
+    """
+    统计数据库中各推荐等级的股票数量。
+
+    推荐等级来自 StockLab 第一版规则模型，
+    仅用于数据分析和功能展示。
+    """
+
+    distribution_statement = (
+        select(
+            Stock.recommendation,
+            func.count(Stock.code).label(
+                "stock_count"
+            ),
+        )
+        .group_by(
+            Stock.recommendation
+        )
+    )
+
+    distribution_rows = db.execute(
+        distribution_statement
+    ).all()
+
+    count_by_level = {
+        (
+            recommendation
+            or "待分析"
+        ): stock_count
+        for recommendation, stock_count
+        in distribution_rows
+    }
+
+    total_stock_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Stock)
+        )
+        or 0
+    )
+
+    level_definitions = [
+        {
+            "name": "强烈推荐",
+            "description":
+                "综合评分80分及以上",
+        },
+        {
+            "name": "推荐",
+            "description":
+                "综合评分65至79.99分",
+        },
+        {
+            "name": "观察",
+            "description":
+                "综合评分45至64.99分",
+        },
+        {
+            "name": "暂缓",
+            "description":
+                "综合评分低于45分",
+        },
+    ]
+
+    items = []
+
+    for level_definition in level_definitions:
+        level_name = level_definition[
+            "name"
+        ]
+
+        stock_count = count_by_level.get(
+            level_name,
+            0,
+        )
+
+        percentage = (
+            round(
+                stock_count
+                / total_stock_count
+                * 100,
+                2,
+            )
+            if total_stock_count
+            else 0
+        )
+
+        items.append(
+            {
+                "name": level_name,
+                "value": stock_count,
+                "percentage": percentage,
+                "description":
+                    level_definition[
+                        "description"
+                    ],
+            }
+        )
+
+    analyzed_total = sum(
+        item["value"]
+        for item in items
+    )
+
+    pending_count = max(
+        total_stock_count
+        - analyzed_total,
+        0,
+    )
+
+    return {
+        "status": "ok",
+        "total_stock_count":
+            total_stock_count,
+        "analyzed_total":
+            analyzed_total,
+        "pending_count":
+            pending_count,
+        "items": items,
+    }
+
+## 新增真实成本排名接口
+@app.get("/api/stocks/cost-ranking")
+async def get_stock_cost_ranking(
+    limit: int = Query(
+        default=15,
+        ge=5,
+        le=30,
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    查询购买100股成本最高的股票。
+
+    默认返回前15名，
+    最少5名，最多30名。
+    """
+
+    ranking_statement = (
+        select(Stock)
+        .where(
+            Stock.cost_100.is_not(None),
+            Stock.cost_100 > 0,
+        )
+        .order_by(
+            Stock.cost_100.desc(),
+            Stock.code.asc(),
+        )
+        .limit(limit)
+    )
+
+    ranking_stocks = (
+        db.scalars(
+            ranking_statement
+        )
+        .all()
+    )
+
+    eligible_total = (
+        db.scalar(
+            select(func.count())
+            .select_from(Stock)
+            .where(
+                Stock.cost_100.is_not(None),
+                Stock.cost_100 > 0,
+            )
+        )
+        or 0
+    )
+
+    items = [
+        {
+            "rank": rank,
+            "code": stock.code,
+            "name": stock.name,
+            "industry": stock.industry,
+            "exchange": stock.exchange,
+            "price": stock.latest_price,
+            "change_percent":
+                stock.change_percent,
+            "cost": stock.cost_100,
+            "benefit_value":
+                stock.benefit_value,
+        }
+        for rank, stock in enumerate(
+            ranking_stocks,
+            start=1,
+        )
+    ]
+
+    return {
+        "status": "ok",
+        "eligible_total": eligible_total,
+        "count": len(items),
+        "limit": limit,
+        "items": items,
+    }
+
+## 新增真实成本区间接口
+@app.get("/api/stocks/cost-distribution")
+async def get_stock_cost_distribution(
+    db: Session = Depends(get_db),
+):
+    """
+    根据购买100股所需成本，
+    统计沪深股票的成本区间分布。
+    """
+
+    cost_range_expression = case(
+        (
+            Stock.cost_100 < 500,
+            "500元以下",
+        ),
+        (
+            Stock.cost_100 < 1000,
+            "500-1000元",
+        ),
+        (
+            Stock.cost_100 < 2000,
+            "1000-2000元",
+        ),
+        (
+            Stock.cost_100 < 3000,
+            "2000-3000元",
+        ),
+        else_="3000元以上",
+    ).label("cost_range")
+
+    distribution_statement = (
+        select(
+            cost_range_expression,
+            func.count(Stock.code).label(
+                "stock_count"
+            ),
+        )
+        .where(
+            Stock.cost_100.is_not(None),
+            Stock.cost_100 > 0,
+        )
+        .group_by(
+            cost_range_expression
+        )
+    )
+
+    distribution_rows = db.execute(
+        distribution_statement
+    ).all()
+
+    count_by_range = {
+        cost_range: stock_count
+        for cost_range, stock_count
+        in distribution_rows
+    }
+
+    total_stock_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Stock)
+            .where(
+                Stock.cost_100.is_not(None),
+                Stock.cost_100 > 0,
+            )
+        )
+        or 0
+    )
+
+    range_definitions = [
+        {
+            "key": "under_500",
+            "label": "500元以下",
+            "minimum": 0,
+            "maximum": 500,
+        },
+        {
+            "key": "500_to_1000",
+            "label": "500-1000元",
+            "minimum": 500,
+            "maximum": 1000,
+        },
+        {
+            "key": "1000_to_2000",
+            "label": "1000-2000元",
+            "minimum": 1000,
+            "maximum": 2000,
+        },
+        {
+            "key": "2000_to_3000",
+            "label": "2000-3000元",
+            "minimum": 2000,
+            "maximum": 3000,
+        },
+        {
+            "key": "over_3000",
+            "label": "3000元以上",
+            "minimum": 3000,
+            "maximum": None,
+        },
+    ]
+
+    items = []
+
+    for range_definition in range_definitions:
+        label = range_definition["label"]
+
+        stock_count = count_by_range.get(
+            label,
+            0,
+        )
+
+        percentage = (
+            round(
+                stock_count
+                / total_stock_count
+                * 100,
+                2,
+            )
+            if total_stock_count
+            else 0
+        )
+
+        items.append(
+            {
+                **range_definition,
+                "value": stock_count,
+                "percentage": percentage,
+            }
+        )
+
+    return {
+        "status": "ok",
+        "total_stock_count": total_stock_count,
+        "items": items,
+    }
+
+## 新增行业分布接口
+@app.get("/api/stocks/industry-distribution")
+async def get_stock_industry_distribution(
+    limit: int = Query(
+        default=10,
+        ge=5,
+        le=30,
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    统计数据库中股票数量最多的行业。
+
+    limit：
+    控制返回前多少个行业，
+    默认返回前10个。
+    """
+
+    stock_count_column = (
+        func.count(Stock.code)
+        .label("stock_count")
+    )
+
+    industry_statement = (
+        select(
+            Stock.industry,
+            stock_count_column,
+        )
+        .where(
+            Stock.industry.is_not(None),
+            Stock.industry != "",
+            Stock.industry != "未分类",
+        )
+        .group_by(
+            Stock.industry
+        )
+        .order_by(
+            stock_count_column.desc(),
+            Stock.industry.asc(),
+        )
+        .limit(limit)
+    )
+
+    industry_rows = db.execute(
+        industry_statement
+    ).all()
+
+    total_stock_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Stock)
+        )
+        or 0
+    )
+
+    items = []
+
+    for industry_name, stock_count in industry_rows:
+        percentage = (
+            round(
+                stock_count
+                / total_stock_count
+                * 100,
+                2,
+            )
+            if total_stock_count
+            else 0
+        )
+
+        display_name = industry_name
+
+        # 将 A01农业 显示为 A01 农业。
+        if (
+            len(industry_name) >= 4
+            and industry_name[0].isalpha()
+            and industry_name[1:3].isdigit()
+        ):
+            display_name = (
+                f"{industry_name[:3]} "
+                f"{industry_name[3:]}"
+            )
+
+        items.append(
+            {
+                "name": industry_name,
+                "display_name": display_name,
+                "value": stock_count,
+                "percentage": percentage,
+            }
+        )
+
+    return {
+        "status": "ok",
+        "total_stock_count": total_stock_count,
+        "industry_count": len(items),
+        "items": items,
+    }
+
+
+@app.get("/api/stocks/industries")
+async def get_stock_industries(
+    db: Session = Depends(get_db),
+):
+    """
+    从数据库读取全部行业及每个行业的股票数量。
+    """
+
+    industry_statement = (
+        select(
+            Stock.industry,
+            func.count(Stock.code).label(
+                "stock_count"
+            ),
+        )
+        .where(
+            Stock.industry.is_not(None),
+            Stock.industry != "",
+            Stock.industry != "未分类",
+        )
+        .group_by(
+            Stock.industry
+        )
+        .order_by(
+            Stock.industry.asc()
+        )
+    )
+
+    industry_rows = db.execute(
+        industry_statement
+    ).all()
+
+    items = [
+        {
+            "name": industry_name,
+            "count": stock_count,
+        }
+        for industry_name, stock_count
+        in industry_rows
+    ]
+
+    return {
+        "status": "ok",
+        "total": len(items),
+        "items": items,
+    }
+
+
 @app.get("/api/stocks")
 async def get_stocks(
     keyword: str = Query(default=""),
     industry: str = Query(default="全部"),
     recommendation: str = Query(default="全部"),
+    sort_by: str = Query(default="cost_100"),
+    sort_order: str = Query(default="desc"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=5, le=50),
+    db: Session = Depends(get_db),
 ):
     """
-    获取股票明细列表。
+    从 SQLite 数据库读取沪深股票。
 
-    支持按股票名称、股票代码、
-    行业和推荐等级进行筛选。
+    支持：
+    1. 股票名称和代码搜索
+    2. 行业筛选
+    3. 推荐等级筛选
+    4. 字段排序
+    5. 分页查询
     """
 
-    result = STOCK_DETAIL_DATA
+    # 保存所有查询条件。
+    filters = []
 
-    # 去掉搜索词两侧多余空格
-    clean_keyword = keyword.strip().lower()
+    # 清理搜索词两侧的空格。
+    clean_keyword = keyword.strip()
 
-    # 按股票代码或股票名称搜索
+    # 按股票代码或名称模糊搜索。
     if clean_keyword:
-        result = [
-            stock
-            for stock in result
-            if clean_keyword in stock["code"].lower()
-            or clean_keyword in stock["name"].lower()
-        ]
+        filters.append(
+            or_(
+                Stock.code.contains(
+                    clean_keyword
+                ),
+                Stock.name.contains(
+                    clean_keyword
+                ),
+            )
+        )
 
-    # 按行业筛选
+    # 按行业筛选。
     if industry != "全部":
-        result = [
-            stock
-            for stock in result
-            if stock["industry"] == industry
-        ]
+        filters.append(
+            Stock.industry == industry
+        )
 
-    # 按推荐等级筛选
+    # 按推荐等级筛选。
     if recommendation != "全部":
-        result = [
-            stock
-            for stock in result
-            if stock["recommendation"] == recommendation
-        ]
+        filters.append(
+            Stock.recommendation
+            == recommendation
+        )
+
+    # 统计筛选后的股票总数量。
+    count_statement = (
+        select(func.count())
+        .select_from(Stock)
+    )
+
+    if filters:
+        count_statement = (
+            count_statement.where(
+                *filters
+            )
+        )
+
+    total = (
+        db.scalar(count_statement)
+        or 0
+    )
+
+    # 允许前端排序的字段。
+    sort_column_map = {
+        "code": Stock.code,
+        "name": Stock.name,
+        "price": Stock.latest_price,
+        "change_percent":
+            Stock.change_percent,
+        "cost_100": Stock.cost_100,
+        "benefit_value":
+            Stock.benefit_value,
+    }
+
+    # 如果传入了非法字段，
+    # 默认按100股成本排序。
+    sort_column = sort_column_map.get(
+        sort_by,
+        Stock.cost_100,
+    )
+
+    if sort_by not in sort_column_map:
+        sort_by = "cost_100"
+
+    # 排序方式只允许 asc 和 desc。
+    if sort_order not in {
+        "asc",
+        "desc",
+    }:
+        sort_order = "desc"
+
+    if sort_order == "asc":
+        order_expression = (
+            sort_column.asc()
+        )
+    else:
+        order_expression = (
+            sort_column.desc()
+        )
+
+    # 计算总页数。
+    total_pages = max(
+        1,
+        (
+            total
+            + page_size
+            - 1
+        )
+        // page_size,
+    )
+
+    # 页码超过最后一页时，
+    # 自动回到最后一页。
+    if page > total_pages:
+        page = total_pages
+
+    offset_value = (
+        page - 1
+    ) * page_size
+
+    # 构建股票查询。
+    stock_statement = select(Stock)
+
+    if filters:
+        stock_statement = (
+            stock_statement.where(
+                *filters
+            )
+        )
+
+    stock_statement = (
+        stock_statement
+        .order_by(
+            order_expression,
+            Stock.code.asc(),
+        )
+        .offset(offset_value)
+        .limit(page_size)
+    )
+
+    stocks = (
+        db.scalars(stock_statement)
+        .all()
+    )
+
+    # 转换为前端当前使用的数据格式。
+    items = [
+        {
+            "code": stock.code,
+            "name": stock.name,
+            "industry": stock.industry,
+            "price": stock.latest_price,
+            "change_percent":
+                stock.change_percent,
+            "cost_100": stock.cost_100,
+            "benefit_value":
+                stock.benefit_value,
+            "recommendation":
+                stock.recommendation,
+            "exchange": stock.exchange,
+            "volume": stock.volume,
+            "amount": stock.amount,
+            "turnover_rate":
+                stock.turnover_rate,
+            "volume_ratio":
+                stock.volume_ratio,
+            "pe_dynamic":
+                stock.pe_dynamic,
+            "pb_ratio":
+                stock.pb_ratio,
+            "total_market_value":
+                stock.total_market_value,
+            "circulating_market_value":
+                stock.circulating_market_value,
+            "updated_at": (
+                stock.updated_at.isoformat(
+                    sep=" ",
+                    timespec="seconds",
+                )
+                if stock.updated_at
+                else None
+            ),
+        }
+        for stock in stocks
+    ]
 
     return {
         "status": "ok",
-        "total": len(result),
-        "items": result,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "sort_by": sort_by,
+        "sort_order": sort_order,
+        "items": items,
     }
