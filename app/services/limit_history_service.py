@@ -5,21 +5,27 @@
 # @Software: PyCharm
 
 
+# Python 标准库
+import time
 from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
+# 第三方库
 import baostock as bs
-from sqlalchemy import func, select
+from sqlalchemy import (
+    func,
+    select,
+)
 
+# 项目内部模块
 from app.database import SessionLocal
 from app.models import (
     MarketDailyReview,
     SectorDailyReview,
     StockDailyReview,
 )
-
 
 # 从今天的涨停候选中选一只科创板股票测试。
 TEST_STOCK_CODE = "688496"
@@ -30,6 +36,18 @@ TEST_TRADE_DATE = "2026-06-22"
 # 向前查询45个自然日，
 # 通常足够覆盖最近10至20个交易日。
 HISTORY_CALENDAR_DAYS = 45
+
+# 单只股票历史K线最大查询次数。
+BAOSTOCK_QUERY_ATTEMPTS = 3
+
+# 查询失败后等待多久再重试。
+BAOSTOCK_RETRY_WAIT_SECONDS = 2.0
+
+# 每只股票查询后的短暂间隔，避免请求过快。
+BAOSTOCK_REQUEST_INTERVAL_SECONDS = 0.15
+
+# 连续查询多少只股票后主动重新登录一次。
+BAOSTOCK_RECONNECT_EVERY = 30
 
 
 def convert_to_baostock_code(
@@ -224,7 +242,7 @@ def analyze_history_row(
     }
 
 
-def query_stock_history(
+def _query_stock_history_once(
     stock_code: str,
     trade_date: str,
 ) -> list[dict[str, Any]]:
@@ -308,43 +326,151 @@ def query_stock_history(
     analyzed_rows.sort(
         key=lambda item: item["date"]
     )
-
     return analyzed_rows
+
+# 增加 BaoStock 重连函数
+def reconnect_baostock(
+        reason: str,
+) -> None:
+    """
+    重新建立BaoStock连接。
+    """
+
+    print(
+        "正在重新连接BaoStock：",
+        reason,
+    )
+
+    try:
+        bs.logout()
+    except Exception:
+        pass
+
+    time.sleep(
+        BAOSTOCK_RETRY_WAIT_SECONDS
+    )
+
+    login_result = bs.login()
+
+    if login_result.error_code != "0":
+        raise RuntimeError(
+            "BaoStock重新登录失败："
+            f"{login_result.error_msg}"
+        )
+
+    print("BaoStock重新连接成功。")
+
+
+
+
+## 增加带重试的查询函数
+def query_stock_history(
+    stock_code: str,
+    trade_date: str,
+) -> list[dict[str, Any]]:
+    """
+    带自动重试和重连的历史K线查询。
+    """
+
+    last_error: Exception | None = None
+
+    for attempt in range(
+        1,
+        BAOSTOCK_QUERY_ATTEMPTS + 1,
+    ):
+        try:
+            return _query_stock_history_once(
+                stock_code=stock_code,
+                trade_date=trade_date,
+            )
+
+        except Exception as error:
+            last_error = error
+
+            print(
+                f"{stock_code}历史K线查询失败，"
+                f"第{attempt}/"
+                f"{BAOSTOCK_QUERY_ATTEMPTS}次："
+                f"{error}"
+            )
+
+            if attempt >= BAOSTOCK_QUERY_ATTEMPTS:
+                break
+
+            reconnect_baostock(
+                reason=(
+                    f"{stock_code}查询异常，"
+                    f"准备第{attempt + 1}次请求"
+                )
+            )
+
+    raise RuntimeError(
+        f"{stock_code}历史K线连续"
+        f"{BAOSTOCK_QUERY_ATTEMPTS}次查询失败："
+        f"{last_error}"
+    )
 
 
 def calculate_limit_statistics(
     history_rows: list[
         dict[str, Any]
     ],
+    trade_date: str,
+    current_is_limit_up: bool,
 ) -> dict[str, int]:
     """
-    计算近10个交易日涨停次数
-    和当前连续涨停天数。
+    结合历史K线与今日复盘结果计算：
+
+    1. 近10个交易日涨停次数；
+    2. 当前连续涨停天数。
+
+    BaoStock只负责提供目标日期之前的历史数据；
+    今日是否涨停使用StockDailyReview中的复盘结果。
     """
 
-    recent_ten_rows = (
-        history_rows[-10:]
+    # 只保留目标交易日之前的数据。
+    # 如果BaoStock已经包含当日日K，也不会重复计算。
+    previous_rows = [
+        row
+        for row in history_rows
+        if row["date"] < trade_date
+    ]
+
+    # 今日占据最近10个交易日中的1天，
+    # 所以历史部分只取前9个交易日。
+    previous_nine_rows = (
+        previous_rows[-9:]
     )
 
     limit_up_count_10d = sum(
         1
-        for row in recent_ten_rows
+        for row in previous_nine_rows
         if row["is_limit_up"]
     )
 
+    # 今日涨停再加1次。
+    if current_is_limit_up:
+        limit_up_count_10d += 1
+
     current_streak = 0
 
-    for row in reversed(
-        history_rows
-    ):
-        if not row["is_limit_up"]:
-            break
+    if current_is_limit_up:
+        # 今日涨停先记作1板。
+        current_streak = 1
 
-        current_streak += 1
+        # 再从上一交易日开始向前检查。
+        for row in reversed(
+            previous_rows
+        ):
+            if not row["is_limit_up"]:
+                break
+
+            current_streak += 1
 
     return {
         "limit_up_count_10d":
             limit_up_count_10d,
+
         "current_streak":
             current_streak,
     }
@@ -425,6 +551,28 @@ def sync_limit_history_to_database() -> dict[str, Any]:
             ).all()
         )
 
+        # 连板统计不处理 ST、*ST、S*ST 风险警示股票。
+        candidate_stocks = [
+            stock
+            for stock in candidate_stocks
+            if (
+                not bool(stock.is_st)
+                and not (
+                    stock.name
+                    or ""
+                )
+                .strip()
+                .upper()
+                .startswith(
+                    (
+                        "ST",
+                        "*ST",
+                        "S*ST",
+                    )
+                )
+            )
+        ]
+
         sector_reviews = list(
             database_session.scalars(
                 select(SectorDailyReview)
@@ -454,48 +602,104 @@ def sync_limit_history_to_database() -> dict[str, Any]:
             candidate_stocks
         )
 
+        # 真正无法处理的股票数量。
+        skipped_count = 0
+
+        # BaoStock只更新到上一交易日，
+        # 但仍可以正常参与计算的股票数量。
+        history_lag_count = 0
+
+        # 已完成历史统计的股票代码。
+        validated_codes: set[str] = set()
+
         for index, stock in enumerate(
             candidate_stocks,
             start=1,
         ):
-            history_rows = (
-                query_stock_history(
-                    stock_code=stock.code,
-                    trade_date=trade_date_text,
+
+            # 长时间连续查询可能被服务器主动断开。
+            # 每处理30只股票主动重新建立一次连接。
+            if (
+                index > 1
+                and (
+                    index - 1
                 )
+                % BAOSTOCK_RECONNECT_EVERY
+                == 0
+            ):
+                reconnect_baostock(
+                    reason=(
+                        "已连续处理"
+                        f"{index - 1}只股票"
+                    )
+                )
+
+            try:
+                history_rows = (
+                    query_stock_history(
+                        stock_code=stock.code,
+                        trade_date=trade_date_text,
+                    )
+                )
+
+            except Exception as error:
+                skipped_count += 1
+
+                print(
+                    "跳过历史K线查询失败股票："
+                    f"{stock.code} {stock.name}，"
+                    f"原因={error}"
+                )
+
+                continue
+
+            time.sleep(
+                BAOSTOCK_REQUEST_INTERVAL_SECONDS
             )
 
             if not history_rows:
-                raise RuntimeError(
+                skipped_count += 1
+
+                print(
+                    "跳过无历史K线股票："
                     f"{stock.code} {stock.name}"
-                    "没有获取到历史K线。"
                 )
+
+                continue
 
             latest_history = (
                 history_rows[-1]
             )
-
+            # 修改日期校验
             if (
-                latest_history["date"]
-                != trade_date_text
+                    latest_history["date"]
+                    != trade_date_text
             ):
-                raise RuntimeError(
-                    f"{stock.code} {stock.name}"
-                    "历史K线最新日期不是"
-                    f"{trade_date_text}，"
-                    "本次同步已停止。"
+                history_lag_count += 1
+
+                print(
+                    "BaoStock当日日K尚未更新，"
+                    "改用今日复盘结果计算："
+                    f"{stock.code} {stock.name}，"
+                    f"目标日期={trade_date_text}，"
+                    "历史最新日期="
+                    f"{latest_history['date']}"
                 )
+
+            # BaoStock只负责提供此前交易日历史。
+            # 今日是否涨停使用数据库中的当日复盘结果。
+            exact_is_limit_up = bool(
+                stock.is_limit_up
+            )
 
             statistics = (
                 calculate_limit_statistics(
-                    history_rows
+                    history_rows=history_rows,
+                    trade_date=trade_date_text,
+                    current_is_limit_up=(
+                        exact_is_limit_up
+                    ),
                 )
-            )
-
-            exact_is_limit_up = bool(
-                latest_history[
-                    "is_limit_up"
-                ]
             )
 
             stock.is_limit_up = (
@@ -520,6 +724,10 @@ def sync_limit_history_to_database() -> dict[str, Any]:
                 datetime.now()
             )
 
+            validated_codes.add(
+                stock.code
+            )
+
             if (
                 index % 10 == 0
                 or index == total_count
@@ -529,6 +737,35 @@ def sync_limit_history_to_database() -> dict[str, Any]:
                     f"{index}/{total_count}"
                 )
 
+        validated_count = len(
+            validated_codes
+        )
+
+        skip_ratio = (
+            skipped_count
+            / total_count
+            if total_count > 0
+            else 0.0
+        )
+
+        # 只有真正无法处理的股票过多时，
+        # 才阻止本次数据写入。
+        if (
+                total_count > 0
+                and (
+                validated_count == 0
+                or skip_ratio >= 0.20
+        )
+        ):
+            raise RuntimeError(
+                "历史涨停数据有效率过低："
+                f"候选股票={total_count}只，"
+                f"成功处理={validated_count}只，"
+                f"真正跳过={skipped_count}只，"
+                f"跳过比例={skip_ratio:.2%}。"
+                "本次不写入连板统计。"
+            )
+
         # 把当前循环中的修改先写入会话，
         # 后续统计使用更新后的结果。
         database_session.flush()
@@ -536,7 +773,11 @@ def sync_limit_history_to_database() -> dict[str, Any]:
         exact_limit_up_stocks = [
             stock
             for stock in candidate_stocks
-            if stock.is_limit_up
+            if (
+                    stock.code
+                    in validated_codes
+                    and stock.is_limit_up
+            )
         ]
 
         second_board_stocks = [
@@ -612,6 +853,15 @@ def sync_limit_history_to_database() -> dict[str, Any]:
             "candidate_count":
                 total_count,
 
+            "validated_count":
+                validated_count,
+
+            "history_lag_count":
+                history_lag_count,
+
+            "skipped_count":
+                skipped_count,
+
             "exact_limit_up_count":
                 len(
                     exact_limit_up_stocks
@@ -670,6 +920,21 @@ if __name__ == "__main__":
     )
 
     print(
+        "成功处理数量：",
+        result["validated_count"],
+    )
+
+    print(
+        "BaoStock当日日K滞后数量：",
+        result["history_lag_count"],
+    )
+
+    print(
+        "真正跳过数量：",
+        result["skipped_count"],
+    )
+
+    print(
         "精确涨停数量：",
         result["exact_limit_up_count"],
     )
@@ -682,6 +947,11 @@ if __name__ == "__main__":
     print(
         "三连板及以上数量：",
         result["high_board_count"],
+    )
+
+    print(
+        "跳过股票数量：",
+        result["skipped_count"],
     )
 
     print()
