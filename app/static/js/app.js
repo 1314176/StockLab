@@ -10,6 +10,22 @@ const stockIndustryApiUrl =
 const marketReviewApiUrl =
     "/api/market-review/today";
 
+// 今日市场复盘股票明细接口。
+const marketReviewStocksApiUrl =
+    "/api/market-review/stocks";
+
+// 增加前端数量常量
+const MARKET_HOT_STOCK_LIMIT_PER_SECTOR = 20;
+
+// 历史接口地址
+const marketReviewHistoryApiUrl =
+    "/api/market-review/history?days=110";
+
+let marketTurnoverHistoryChart = null;
+
+let marketTurnoverHistoryCache = null;
+
+
 const marketHotStockKlineApiUrl =
     "/api/market-review/hot-stock-klines?days=20";
 
@@ -1455,7 +1471,10 @@ function renderMarketHotStockSections(
             );
         } else {
             stocks
-                .slice(0, 10)
+                .slice(
+                    0,
+                    MARKET_HOT_STOCK_LIMIT_PER_SECTOR
+                )
                 .forEach((stock) => {
                     const card =
                         createMarketHotStockCard(
@@ -1851,6 +1870,1677 @@ async function loadMarketHotStockKlines() {
     }
 }
 
+// 添加弹窗基础函数
+    // 设置弹窗文字
+function setTurnoverHistoryText(
+    elementId,
+    value
+) {
+    const element =
+        document.getElementById(
+            elementId
+        );
+
+    if (!element) {
+        return;
+    }
+
+    element.textContent = value;
+}
+    // 打开弹窗
+function openMarketTurnoverModal() {
+    const modal =
+        document.getElementById(
+            "market-turnover-modal"
+        );
+
+    if (!modal) {
+        return;
+    }
+
+    modal.classList.add(
+        "is-open"
+    );
+
+    modal.setAttribute(
+        "aria-hidden",
+        "false"
+    );
+
+    document.body.classList.add(
+        "is-turnover-modal-open"
+    );
+
+    window.requestAnimationFrame(
+        () => {
+            if (
+                marketTurnoverHistoryChart
+            ) {
+                marketTurnoverHistoryChart
+                    .resize();
+            }
+        }
+    );
+}
+// 关闭弹窗
+function closeMarketTurnoverModal() {
+    const modal =
+        document.getElementById(
+            "market-turnover-modal"
+        );
+
+    if (!modal) {
+        return;
+    }
+
+    /*
+     * 关闭弹窗前，先把焦点从弹窗内部移走，
+     * 避免 aria-hidden 无障碍警告。
+     */
+    const activeElement =
+        document.activeElement;
+
+    if (
+        activeElement
+        && activeElement instanceof HTMLElement
+        && modal.contains(activeElement)
+    ) {
+        activeElement.blur();
+    }
+
+    modal.classList.remove(
+        "is-open"
+    );
+
+    modal.setAttribute(
+        "aria-hidden",
+        "true"
+    );
+
+    document.body.classList.remove(
+        "is-turnover-modal-open"
+    );
+
+    const trigger =
+        document.getElementById(
+            "market-turnover-link"
+        );
+
+    window.requestAnimationFrame(
+        () => {
+            if (
+                trigger
+                && typeof trigger.focus
+                === "function"
+            ) {
+                trigger.focus();
+            }
+        }
+    );
+}
+
+// 打开今日市场复盘股票明细弹窗
+function openMarketStockModal() {
+    const modal =
+        document.getElementById(
+            "market-stock-modal"
+        );
+
+    if (!modal) {
+        return;
+    }
+
+    /*
+     * HTML中默认设置了hidden，
+     * 打开前必须先取消隐藏。
+     */
+    modal.hidden = false;
+
+    modal.setAttribute(
+        "aria-hidden",
+        "false"
+    );
+
+    modal.classList.add(
+        "is-open"
+    );
+
+    document.body.classList.add(
+        "is-market-stock-modal-open"
+    );
+}
+
+
+// 关闭今日市场复盘股票明细弹窗
+function closeMarketStockModal() {
+    const modal =
+        document.getElementById(
+            "market-stock-modal"
+        );
+
+    if (!modal) {
+        return;
+    }
+
+    /*
+     * 关闭弹窗前移走内部焦点，
+     * 避免浏览器无障碍警告。
+     */
+    const activeElement =
+        document.activeElement;
+
+    if (
+        activeElement
+        && activeElement
+            instanceof HTMLElement
+        && modal.contains(
+            activeElement
+        )
+    ) {
+        activeElement.blur();
+    }
+
+    modal.classList.remove(
+        "is-open"
+    );
+
+    modal.setAttribute(
+        "aria-hidden",
+        "true"
+    );
+
+    document.body.classList.remove(
+        "is-market-stock-modal-open"
+    );
+
+    modal.hidden = true;
+}
+
+// 创建股票明细表格单元格
+function createMarketStockTableCell(
+    value,
+    className = ""
+) {
+    const cell =
+        document.createElement(
+            "td"
+        );
+
+    const displayValue =
+        value === null
+        || value === undefined
+        || value === ""
+            ? "--"
+            : String(value);
+
+    cell.textContent =
+        displayValue;
+
+    cell.title =
+        displayValue;
+
+    if (className) {
+        cell.className =
+            className;
+    }
+
+    return cell;
+}
+
+
+// 显示股票明细加载状态
+function renderMarketStockModalLoading(
+    title
+) {
+    const titleElement =
+        document.getElementById(
+            "market-stock-modal-title"
+        );
+
+    const dateElement =
+        document.getElementById(
+            "market-stock-modal-date"
+        );
+
+    const countElement =
+        document.getElementById(
+            "market-stock-modal-count"
+        );
+
+    const messageElement =
+        document.getElementById(
+            "market-stock-modal-loading"
+        );
+
+    const tableBody =
+        document.getElementById(
+            "market-stock-modal-body"
+        );
+
+    if (titleElement) {
+        titleElement.textContent =
+            title || "股票明细";
+    }
+
+    if (dateElement) {
+        dateElement.textContent =
+            "--";
+    }
+
+    if (countElement) {
+        countElement.textContent =
+            "正在加载";
+    }
+
+    if (messageElement) {
+        messageElement.hidden =
+            false;
+
+        messageElement.textContent =
+            "正在加载股票明细……";
+    }
+
+    if (tableBody) {
+        tableBody.innerHTML = `
+            <tr>
+                <td
+                    colspan="9"
+                    class="market-stock-modal-empty"
+                >
+                    正在加载股票数据……
+                </td>
+            </tr>
+        `;
+    }
+}
+
+
+// 显示股票明细加载错误
+function renderMarketStockModalError(
+    message
+) {
+    const countElement =
+        document.getElementById(
+            "market-stock-modal-count"
+        );
+
+    const messageElement =
+        document.getElementById(
+            "market-stock-modal-loading"
+        );
+
+    const tableBody =
+        document.getElementById(
+            "market-stock-modal-body"
+        );
+
+    if (countElement) {
+        countElement.textContent =
+            "加载失败";
+    }
+
+    if (messageElement) {
+        messageElement.hidden =
+            false;
+
+        messageElement.textContent =
+            message
+            || "股票明细加载失败";
+    }
+
+    if (tableBody) {
+        tableBody.innerHTML = `
+            <tr>
+                <td
+                    colspan="9"
+                    class="market-stock-modal-empty"
+                >
+                    暂时无法读取股票明细
+                </td>
+            </tr>
+        `;
+    }
+}
+
+
+// 渲染股票明细表格
+function renderMarketStockModalStocks(
+    data
+) {
+    const titleElement =
+        document.getElementById(
+            "market-stock-modal-title"
+        );
+
+    const dateElement =
+        document.getElementById(
+            "market-stock-modal-date"
+        );
+
+    const countElement =
+        document.getElementById(
+            "market-stock-modal-count"
+        );
+
+    const messageElement =
+        document.getElementById(
+            "market-stock-modal-loading"
+        );
+
+    const tableBody =
+        document.getElementById(
+            "market-stock-modal-body"
+        );
+
+    if (!tableBody) {
+        return;
+    }
+
+    const stocks =
+        Array.isArray(
+            data.stocks
+        )
+            ? data.stocks
+            : [];
+
+    if (titleElement) {
+        titleElement.textContent =
+            data.title
+            || "股票明细";
+    }
+
+    if (dateElement) {
+        dateElement.textContent =
+            data.trade_date
+            || "--";
+    }
+
+    if (countElement) {
+        countElement.textContent =
+            `共 ${stocks.length} 只`;
+    }
+
+    if (messageElement) {
+        messageElement.hidden =
+            true;
+    }
+
+    tableBody.innerHTML = "";
+
+    if (stocks.length === 0) {
+        tableBody.innerHTML = `
+            <tr>
+                <td
+                    colspan="9"
+                    class="market-stock-modal-empty"
+                >
+                    当前分类暂无股票数据
+                </td>
+            </tr>
+        `;
+
+        return;
+    }
+
+    const fragment =
+        document.createDocumentFragment();
+
+    stocks.forEach((stock) => {
+        const row =
+            document.createElement(
+                "tr"
+            );
+
+        /*
+         * 股票名称和代码。
+         */
+        const stockCell =
+            document.createElement(
+                "td"
+            );
+
+        const stockName =
+            document.createElement(
+                "strong"
+            );
+
+        const stockCode =
+            document.createElement(
+                "span"
+            );
+
+        stockName.textContent =
+            stock.name || "--";
+
+        stockCode.textContent =
+            stock.code || "--";
+
+        stockCode.className =
+            "market-stock-table-code";
+
+        stockCell.append(
+            stockName,
+            document.createElement("br"),
+            stockCode
+        );
+
+        /*
+         * 涨跌幅。
+         */
+        const changeValue =
+            Number(
+                stock.change_percent
+            );
+
+        const changeText =
+            Number.isFinite(
+                changeValue
+            )
+                ? (
+                    `${changeValue >= 0
+                        ? "+"
+                        : ""}`
+                    + `${changeValue.toFixed(
+                        2
+                    )}%`
+                )
+                : "--";
+
+        const changeClass =
+            !Number.isFinite(
+                changeValue
+            )
+                ? "is-neutral"
+                : (
+                    changeValue > 0
+                        ? "is-up"
+                        : (
+                            changeValue < 0
+                                ? "is-down"
+                                : "is-neutral"
+                        )
+                );
+
+        /*
+         * 收盘价。
+         */
+        const priceValue =
+            Number(
+                stock.latest_price
+            );
+
+        const priceText =
+            Number.isFinite(
+                priceValue
+            )
+                ? (
+                    `${formatReviewNumber(
+                        priceValue
+                    )} 元`
+                )
+                : "--";
+
+        /*
+         * 成交额。
+         */
+        const amountYiValue =
+            Number(
+                stock.amount_yi
+            );
+
+        const amountText =
+            Number.isFinite(
+                amountYiValue
+            )
+                ? (
+                    `${formatReviewNumber(
+                        amountYiValue
+                    )} 亿元`
+                )
+                : "--";
+
+        /*
+         * 连板数。
+         */
+        const streakValue =
+            Number(
+                stock.limit_streak
+            );
+
+        const streakText =
+            Number.isFinite(
+                streakValue
+            )
+            && streakValue > 0
+                ? `${streakValue} 板`
+                : "--";
+
+        /*
+         * 近10日涨停次数。
+         */
+        const tenDayValue =
+            Number(
+                stock.limit_up_count_10d
+            );
+
+        const tenDayText =
+            Number.isFinite(
+                tenDayValue
+            )
+                ? `${tenDayValue} 次`
+                : "--";
+
+        row.append(
+            stockCell,
+
+            createMarketStockTableCell(
+                stock.industry
+                || "未分类"
+            ),
+
+            createMarketStockTableCell(
+                stock.main_business
+                || "暂无数据"
+            ),
+
+            createMarketStockTableCell(
+                stock.main_products
+                || "暂无数据"
+            ),
+
+            createMarketStockTableCell(
+                changeText,
+                changeClass
+            ),
+
+            createMarketStockTableCell(
+                priceText
+            ),
+
+            createMarketStockTableCell(
+                amountText
+            ),
+
+            createMarketStockTableCell(
+                streakText
+            ),
+
+            createMarketStockTableCell(
+                tenDayText
+            )
+        );
+
+        fragment.appendChild(
+            row
+        );
+    });
+
+    tableBody.appendChild(
+        fragment
+    );
+}
+
+// 请求今日市场复盘股票明细
+async function loadMarketReviewStocks(
+    category,
+    loadingTitle
+) {
+    renderMarketStockModalLoading(
+        loadingTitle
+    );
+
+    const queryParams =
+        new URLSearchParams();
+
+    queryParams.set(
+        "category",
+        category
+    );
+
+    const requestUrl =
+        `${marketReviewStocksApiUrl}`
+        + `?${queryParams.toString()}`;
+
+    try {
+        const response = await fetch(
+            requestUrl,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            let errorMessage =
+                `股票明细接口请求失败：`
+                + `HTTP ${response.status}`;
+
+            /*
+             * 尝试读取后端返回的具体错误信息。
+             */
+            try {
+                const errorData =
+                    await response.json();
+
+                if (errorData.detail) {
+                    errorMessage =
+                        errorData.detail;
+                }
+            } catch (
+                parseError
+            ) {
+                console.warn(
+                    "无法解析股票明细错误信息：",
+                    parseError
+                );
+            }
+
+            throw new Error(
+                errorMessage
+            );
+        }
+
+        const data =
+            await response.json();
+
+        if (
+            data.status !== "ok"
+            || !Array.isArray(
+                data.stocks
+            )
+        ) {
+            throw new Error(
+                "股票明细接口返回格式不正确"
+            );
+        }
+
+        renderMarketStockModalStocks(
+            data
+        );
+    } catch (error) {
+        console.error(
+            "Market review stock loading error:",
+            error
+        );
+
+        renderMarketStockModalError(
+            error.message
+            || "股票明细加载失败"
+        );
+    }
+}
+
+// 绑定市场复盘股票分类卡片点击事件
+function bindMarketStockModalOpenEvents() {
+    const categoryButtons =
+        document.querySelectorAll(
+            "[data-market-stock-category]"
+        );
+
+    if (
+        categoryButtons.length === 0
+    ) {
+        return;
+    }
+
+    const categoryTitleMap = {
+        limit_up: "涨停股票",
+        second_board: "二连板股票",
+        high_board: "三连板及以上股票",
+        limit_down: "跌停股票"
+    };
+
+    categoryButtons.forEach(
+        (button) => {
+            button.addEventListener(
+                "click",
+                async () => {
+                    const category =
+                        button.dataset
+                            .marketStockCategory;
+
+                    if (!category) {
+                        return;
+                    }
+
+                    const loadingTitle =
+                        categoryTitleMap[
+                            category
+                        ]
+                        || "股票明细";
+
+                    openMarketStockModal();
+
+                    await loadMarketReviewStocks(
+                        category,
+                        loadingTitle
+                    );
+                }
+            );
+        }
+    );
+}
+
+// 渲染顶部统计数据
+function renderMarketTurnoverSummary(
+    latestSummary
+) {
+    if (!latestSummary) {
+        return;
+    }
+
+    setTurnoverHistoryText(
+        "turnover-history-latest-date",
+        latestSummary.trade_date || "--"
+    );
+
+    setTurnoverHistoryText(
+        "turnover-history-latest-value",
+        isMissingReviewValue(
+            latestSummary.total_turnover_yi
+        )
+            ? "--"
+            : `${formatReviewNumber(
+                latestSummary
+                    .total_turnover_yi
+            )} 亿元`
+    );
+
+    setTurnoverHistoryText(
+        "turnover-history-status",
+        latestSummary.turnover_status
+            || "--"
+    );
+
+    setTurnoverHistoryText(
+        "turnover-history-ma5",
+        isMissingReviewValue(
+            latestSummary
+                .turnover_ma5_yi
+        )
+            ? "--"
+            : `${formatReviewNumber(
+                latestSummary
+                    .turnover_ma5_yi
+            )} 亿元`
+    );
+
+    setTurnoverHistoryText(
+        "turnover-history-ma10",
+        isMissingReviewValue(
+            latestSummary
+                .turnover_ma10_yi
+        )
+            ? "--"
+            : `${formatReviewNumber(
+                latestSummary
+                    .turnover_ma10_yi
+            )} 亿元`
+    );
+
+    const changeElement =
+        document.getElementById(
+            "turnover-history-change"
+        );
+
+    if (!changeElement) {
+        return;
+    }
+
+    changeElement.classList.remove(
+        "is-up",
+        "is-down",
+        "is-neutral"
+    );
+
+    if (
+        isMissingReviewValue(
+            latestSummary
+                .turnover_change_yi
+        )
+        || isMissingReviewValue(
+            latestSummary
+                .turnover_change_percent
+        )
+    ) {
+        changeElement.textContent = "--";
+
+        changeElement.classList.add(
+            "is-neutral"
+        );
+
+        return;
+    }
+
+    const changeYi = Number(
+        latestSummary.turnover_change_yi
+    );
+
+    const changePercent = Number(
+        latestSummary
+            .turnover_change_percent
+    );
+
+    const direction =
+        changeYi >= 0
+            ? "增加"
+            : "减少";
+
+    changeElement.textContent =
+        `${direction} `
+        + `${formatReviewNumber(
+            Math.abs(changeYi)
+        )}亿元 `
+        + `(${Math.abs(
+            changePercent
+        ).toFixed(2)}%)`;
+
+    changeElement.classList.add(
+        changeYi >= 0
+            ? "is-up"
+            : "is-down"
+    );
+}
+
+// 绘制成交额趋势图
+function renderMarketTurnoverHistoryChart(
+    items
+) {
+    const container =
+        document.getElementById(
+            "market-turnover-history-chart"
+        );
+
+    const message =
+        document.getElementById(
+            "market-turnover-chart-loading"
+        );
+
+    if (!container) {
+        return;
+    }
+
+    if (
+        typeof echarts === "undefined"
+    ) {
+        if (message) {
+            message.textContent =
+                "ECharts 未加载";
+
+            message.classList.add(
+                "is-error"
+            );
+        }
+
+        return;
+    }
+
+    if (
+        !Array.isArray(items)
+        || items.length === 0
+    ) {
+        if (message) {
+            message.textContent =
+                "暂无历史成交额数据";
+
+            message.classList.add(
+                "is-error"
+            );
+        }
+
+        return;
+    }
+
+    if (message) {
+        message.classList.add(
+            "is-hidden"
+        );
+    }
+
+    container.style.display =
+        "block";
+
+    if (marketTurnoverHistoryChart) {
+        marketTurnoverHistoryChart
+            .dispose();
+    }
+
+    marketTurnoverHistoryChart =
+        echarts.init(container);
+
+    const dates = items.map(
+        (item) => item.trade_date
+    );
+
+    const turnoverValues = items.map(
+        (item) =>
+            Number(
+                item.total_turnover_yi
+            ) || 0
+    );
+
+    const ma5Values = items.map(
+        (item) =>
+            item.turnover_ma5_yi
+            === null
+                ? null
+                : Number(
+                    item.turnover_ma5_yi
+                )
+    );
+
+    const ma10Values = items.map(
+        (item) =>
+            item.turnover_ma10_yi
+            === null
+                ? null
+                : Number(
+                    item.turnover_ma10_yi
+                )
+    );
+
+    const initialStart = Math.max(
+        0,
+        100 - (
+            35 / items.length
+            * 100
+        )
+    );
+
+    marketTurnoverHistoryChart.setOption(
+        {
+            animationDuration: 450,
+
+            legend: {
+                top: 16,
+                right: 18,
+
+                data: [
+                    "每日成交额",
+                    "5日均值",
+                    "10日均值"
+                ],
+
+                textStyle: {
+                    color: "#8ca8bd",
+                    fontSize: 11
+                },
+
+                itemWidth: 15,
+                itemHeight: 7
+            },
+
+            tooltip: {
+                trigger: "axis",
+                confine: true,
+
+                axisPointer: {
+                    type: "shadow"
+                },
+
+                backgroundColor:
+                    "rgba(4, 15, 35, 0.97)",
+
+                borderColor:
+                    "rgba(68, 221, 255, 0.35)",
+
+                textStyle: {
+                    color: "#dff5ff",
+                    fontSize: 11
+                },
+
+                formatter(params) {
+                    const index =
+                        params[0]
+                            .dataIndex;
+
+                    const item =
+                        items[index];
+
+                    const changeValue =
+                        Number(
+                            item
+                                .turnover_change_yi
+                        );
+
+                    const changePercent =
+                        Number(
+                            item
+                                .turnover_change_percent
+                        );
+
+                    const changeText = (
+                        Number.isFinite(
+                            changeValue
+                        )
+                        && Number.isFinite(
+                            changePercent
+                        )
+                    )
+                        ? (
+                            `${changeValue >= 0
+                                ? "增加"
+                                : "减少"} `
+                            + `${formatReviewNumber(
+                                Math.abs(
+                                    changeValue
+                                )
+                            )}亿元 `
+                            + `(${Math.abs(
+                                changePercent
+                            ).toFixed(2)}%)`
+                        )
+                        : "暂无比较";
+
+                    return `
+                        <strong>
+                            ${item.trade_date}
+                        </strong>
+                        <br>
+                        成交额：
+                        ${formatReviewNumber(
+                            item.total_turnover_yi
+                        )}亿元
+                        <br>
+                        较上一日：${changeText}
+                        <br>
+                        量能状态：
+                        ${item.turnover_status}
+                        <br>
+                        5日均值：
+                        ${
+                            item.turnover_ma5_yi
+                            === null
+                                ? "--"
+                                : `${formatReviewNumber(
+                                    item
+                                        .turnover_ma5_yi
+                                )}亿元`
+                        }
+                        <br>
+                        10日均值：
+                        ${
+                            item.turnover_ma10_yi
+                            === null
+                                ? "--"
+                                : `${formatReviewNumber(
+                                    item
+                                        .turnover_ma10_yi
+                                )}亿元`
+                        }
+                        <br>
+                        涨停：
+                        ${item.limit_up_count}只
+                        · 跌停：
+                        ${item.limit_down_count}只
+                    `;
+                }
+            },
+
+            grid: {
+                top: 64,
+                right: 24,
+                bottom: 72,
+                left: 68
+            },
+
+            xAxis: {
+                type: "category",
+                data: dates,
+                boundaryGap: true,
+
+                axisLine: {
+                    lineStyle: {
+                        color:
+                            "rgba(104, 150, 181, 0.24)"
+                    }
+                },
+
+                axisTick: {
+                    show: false
+                },
+
+                axisLabel: {
+                    color: "#6f8ca3",
+                    fontSize: 10,
+                    hideOverlap: true,
+
+                    formatter(value) {
+                        return value.slice(5);
+                    }
+                }
+            },
+
+            yAxis: {
+                type: "value",
+                name: "成交额（亿元）",
+                scale: true,
+
+                nameTextStyle: {
+                    color: "#718da5",
+                    fontSize: 10
+                },
+
+                axisLine: {
+                    show: false
+                },
+
+                axisTick: {
+                    show: false
+                },
+
+                axisLabel: {
+                    color: "#6f8ca3",
+                    fontSize: 10,
+
+                    formatter(value) {
+                        if (value >= 10000) {
+                            return (
+                                `${value / 10000}万`
+                            );
+                        }
+
+                        return value;
+                    }
+                },
+
+                splitLine: {
+                    lineStyle: {
+                        color:
+                            "rgba(90, 142, 178, 0.09)",
+                        type: "dashed"
+                    }
+                }
+            },
+
+            dataZoom: [
+                {
+                    type: "inside",
+                    start: initialStart,
+                    end: 100
+                },
+                {
+                    type: "slider",
+                    start: initialStart,
+                    end: 100,
+                    height: 18,
+                    bottom: 20,
+                    borderColor:
+                        "rgba(68, 221, 255, 0.12)",
+
+                    backgroundColor:
+                        "rgba(4, 18, 42, 0.7)",
+
+                    fillerColor:
+                        "rgba(68, 221, 255, 0.12)",
+
+                    handleStyle: {
+                        color: "#44ddff"
+                    },
+
+                    textStyle: {
+                        color: "#67859d",
+                        fontSize: 9
+                    }
+                }
+            ],
+
+            series: [
+                {
+                    name: "每日成交额",
+                    type: "bar",
+                    data: turnoverValues,
+                    barMaxWidth: 15,
+
+                    itemStyle: {
+                        borderRadius: [
+                            4,
+                            4,
+                            0,
+                            0
+                        ],
+
+                        color(params) {
+                            const item =
+                                items[
+                                    params.dataIndex
+                                ];
+
+                            const change =
+                                Number(
+                                    item
+                                        .turnover_change_percent
+                                );
+
+                            if (
+                                !Number.isFinite(
+                                    change
+                                )
+                            ) {
+                                return "#44ddff";
+                            }
+
+                            return change >= 0
+                                ? "#ff657c"
+                                : "#39dfbf";
+                        }
+                    }
+                },
+                {
+                    name: "5日均值",
+                    type: "line",
+                    data: ma5Values,
+                    smooth: true,
+                    showSymbol: false,
+                    connectNulls: false,
+                    lineStyle: {
+                        width: 2,
+                        color: "#44ddff"
+                    },
+                    itemStyle: {
+                        color: "#44ddff"
+                    }
+                },
+                {
+                    name: "10日均值",
+                    type: "line",
+                    data: ma10Values,
+                    smooth: true,
+                    showSymbol: false,
+                    connectNulls: false,
+                    lineStyle: {
+                        width: 2,
+                        color: "#b46cff"
+                    },
+                    itemStyle: {
+                        color: "#b46cff"
+                    }
+                }
+            ]
+        },
+        true
+    );
+}
+
+    // 加载历史数据
+async function loadMarketTurnoverHistory() {
+    const message =
+        document.getElementById(
+            "market-turnover-chart-loading"
+        );
+
+    const chartContainer =
+        document.getElementById(
+            "market-turnover-history-chart"
+        );
+
+    if (message) {
+        message.textContent =
+            "正在加载成交额历史数据……";
+
+        message.classList.remove(
+            "is-error",
+            "is-hidden"
+        );
+    }
+
+    if (chartContainer) {
+        chartContainer.style.display =
+            "none";
+    }
+
+    try {
+        let data =
+            marketTurnoverHistoryCache;
+
+        if (!data) {
+            const response = await fetch(
+                marketReviewHistoryApiUrl,
+                {
+                    cache: "no-store"
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error(
+                    `成交额历史接口失败：HTTP ${response.status}`
+                );
+            }
+
+            data = await response.json();
+
+            if (
+                data.status !== "ok"
+                || !Array.isArray(
+                    data.items
+                )
+            ) {
+                throw new Error(
+                    "成交额历史接口返回格式不正确"
+                );
+            }
+
+            marketTurnoverHistoryCache =
+                data;
+        }
+
+        renderMarketTurnoverSummary(
+            data.latest_summary
+        );
+
+        renderMarketTurnoverHistoryChart(
+            data.items
+        );
+
+    } catch (error) {
+        console.error(
+            "Market turnover history error:",
+            error
+        );
+
+        if (message) {
+            message.textContent =
+                "成交额历史数据加载失败";
+
+            message.classList.add(
+                "is-error"
+            );
+        }
+    }
+}
+
+// 绑定点击和关闭事件
+function bindMarketTurnoverModalEvents() {
+    const turnoverButton =
+        document.getElementById(
+            "market-turnover-link"
+        );
+
+    const closeButton =
+        document.getElementById(
+            "market-turnover-modal-close"
+        );
+
+    const backdrop =
+        document.querySelector(
+            "[data-turnover-modal-close]"
+        );
+
+    if (turnoverButton) {
+        turnoverButton.addEventListener(
+            "click",
+            async () => {
+                openMarketTurnoverModal();
+
+                await loadMarketTurnoverHistory();
+            }
+        );
+    }
+
+    if (closeButton) {
+        closeButton.addEventListener(
+            "click",
+            closeMarketTurnoverModal
+        );
+    }
+
+    if (backdrop) {
+        backdrop.addEventListener(
+            "click",
+            closeMarketTurnoverModal
+        );
+    }
+
+    document.addEventListener(
+        "keydown",
+        (event) => {
+            if (event.key === "Escape") {
+                closeMarketTurnoverModal();
+            }
+        }
+    );
+}
+
+// 绑定股票明细弹窗关闭事件
+function bindMarketStockModalCloseEvents() {
+    const closeButton =
+        document.getElementById(
+            "market-stock-modal-close"
+        );
+
+    const backdrop =
+        document.querySelector(
+            "[data-market-stock-modal-close]"
+        );
+
+    if (closeButton) {
+        closeButton.addEventListener(
+            "click",
+            closeMarketStockModal
+        );
+    }
+
+    if (backdrop) {
+        backdrop.addEventListener(
+            "click",
+            closeMarketStockModal
+        );
+    }
+
+    document.addEventListener(
+        "keydown",
+        (event) => {
+            if (event.key === "Escape") {
+                closeMarketStockModal();
+            }
+        }
+    );
+}
+
+// 增加行业标签创建函数
+function createMarketLimitSectorTag(
+    sector
+) {
+    const tag =
+        document.createElement(
+            "div"
+        );
+
+    tag.className =
+        "market-limit-sector-tag";
+
+    const name =
+        document.createElement(
+            "span"
+        );
+
+    name.className =
+        "market-limit-sector-tag-name";
+
+    name.textContent =
+        sector.industry_display
+        || sector.industry
+        || "未分类";
+
+    name.title =
+        name.textContent;
+
+    const count =
+        document.createElement(
+            "strong"
+        );
+
+    count.className =
+        "market-limit-sector-tag-count";
+
+    count.textContent =
+        `${Number(
+            sector.count
+        ) || 0} 只`;
+
+    tag.append(
+        name,
+        count
+    );
+
+    return tag;
+}
+
+// 增加涨跌停行业分布渲染函数
+function renderMarketLimitDistribution(
+    data
+) {
+    const marketSummary =
+        data.market_summary || {};
+
+    const distribution =
+        data.limit_distribution || {};
+
+    const limitUpSectors =
+        Array.isArray(
+            distribution.limit_up_sectors
+        )
+            ? distribution.limit_up_sectors
+            : [];
+
+    const limitDownSectors =
+        Array.isArray(
+            distribution.limit_down_sectors
+        )
+            ? distribution.limit_down_sectors
+            : [];
+
+    const limitUpCount =
+        Number(
+            marketSummary.limit_up_count
+        ) || 0;
+
+    const secondBoardCount =
+        Number(
+            marketSummary.second_board_count
+        ) || 0;
+
+    const highBoardCount =
+        Number(
+            marketSummary.high_board_count
+        ) || 0;
+
+    const limitDownCount =
+        Number(
+            marketSummary.limit_down_count
+        ) || 0;
+
+    /*
+     * 总数量。
+     */
+    const limitUpTotal =
+        document.getElementById(
+            "market-limit-up-total"
+        );
+
+    if (limitUpTotal) {
+        limitUpTotal.textContent =
+            `${limitUpCount} 只`;
+    }
+
+    const limitDownTotal =
+        document.getElementById(
+            "market-limit-down-total"
+        );
+
+    if (limitDownTotal) {
+        limitDownTotal.textContent =
+            `${limitDownCount} 只`;
+    }
+
+    /*
+     * 结构说明。
+     */
+    const limitUpSummary =
+        document.getElementById(
+            "market-limit-up-summary"
+        );
+
+    if (limitUpSummary) {
+        limitUpSummary.textContent =
+            `当日涨停 ${limitUpCount} 只，`
+            + `其中二连板 ${secondBoardCount} 只，`
+            + `三连板及以上 ${highBoardCount} 只。`;
+    }
+
+    const limitDownSummary =
+        document.getElementById(
+            "market-limit-down-summary"
+        );
+
+    if (limitDownSummary) {
+        limitDownSummary.textContent =
+            `当日跌停 ${limitDownCount} 只，`
+            + "以下为跌停数量较集中的行业。";
+    }
+
+    /*
+     * 涨停行业标签。
+     */
+    const limitUpContainer =
+        document.getElementById(
+            "market-limit-up-sectors"
+        );
+
+    if (limitUpContainer) {
+        limitUpContainer.innerHTML = "";
+
+        if (limitUpSectors.length === 0) {
+            limitUpContainer.innerHTML = `
+                <span class="market-limit-sector-empty">
+                    暂无涨停行业分布数据
+                </span>
+            `;
+        } else {
+            limitUpSectors
+                .slice(0, 3)
+                .forEach((sector) => {
+                    limitUpContainer
+                        .appendChild(
+                            createMarketLimitSectorTag(
+                                sector
+                            )
+                        );
+                });
+        }
+    }
+
+    /*
+     * 跌停行业标签。
+     */
+    const limitDownContainer =
+        document.getElementById(
+            "market-limit-down-sectors"
+        );
+
+    if (limitDownContainer) {
+        limitDownContainer.innerHTML = "";
+
+        if (limitDownSectors.length === 0) {
+            limitDownContainer.innerHTML = `
+                <span class="market-limit-sector-empty">
+                    暂无跌停行业分布数据
+                </span>
+            `;
+        } else {
+            limitDownSectors
+                .slice(0, 3)
+                .forEach((sector) => {
+                    limitDownContainer
+                        .appendChild(
+                            createMarketLimitSectorTag(
+                                sector
+                            )
+                        );
+                });
+        }
+    }
+}
+
 function renderMarketReview(
     data
 ) {
@@ -1948,13 +3638,17 @@ function renderMarketReview(
             );
         }
     }
+    // 调用涨跌停行业渲染函数
+    renderMarketLimitDistribution(
+        data
+    );
 
     renderMarketHotSectors(
         data.top_sectors
     );
 
     renderMarketHotStockSections(
-    data.top_sectors
+        data.top_sectors
     );
 
     loadMarketHotStockKlines();
@@ -2572,6 +4266,13 @@ loadTodayMarketReview();
 
 loadStockIndustries();
 
+// 调用事件绑定函数
+bindMarketTurnoverModalEvents();
+
+bindMarketStockModalCloseEvents();
+
+bindMarketStockModalOpenEvents();
+
 loadStocks();
 
 /* 每30秒重新读取一次首页数据 */
@@ -2579,6 +4280,7 @@ setInterval(
     loadDashboardSummary,
     30000
 );
+
 
 // 增加窗口变化时的图表自适应
 let marketHotStockResizeTimer = null;
@@ -2593,6 +4295,9 @@ window.addEventListener(
         marketHotStockResizeTimer =
             window.setTimeout(
                 () => {
+                    /*
+                     * 热点股票迷你K线自适应。
+                     */
                     Object.values(
                         marketHotStockKlineCharts
                     ).forEach((chart) => {
@@ -2604,6 +4309,17 @@ window.addEventListener(
                             chart.resize();
                         }
                     });
+
+                    /*
+                     * 两市成交额历史趋势图自适应。
+                     */
+                    if (
+                        marketTurnoverHistoryChart
+                        && typeof marketTurnoverHistoryChart.resize
+                        === "function"
+                    ) {
+                        marketTurnoverHistoryChart.resize();
+                    }
                 },
                 160
             );

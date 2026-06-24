@@ -4,16 +4,24 @@
 # @File: market_review_service.py
 # @Software: PyCharm
 
-
+## Python标准库
 from collections import defaultdict
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+## SQLAlchemy第三方库
+from sqlalchemy import (
+    func,
+    or_,
+    select,
+)
+from sqlalchemy.dialects.sqlite import (
+    insert as sqlite_insert,
+)
 from sqlalchemy.orm import Session
 
+## StockLab项目内部模块
 from app.database import SessionLocal
 from app.models import (
     MarketDailyReview,
@@ -21,6 +29,20 @@ from app.models import (
     Stock,
     StockDailyReview,
 )
+
+
+# 成交额热点行业数量。
+TOP_SECTOR_LIMIT = 9
+
+# 每个热点行业展示的股票数量。
+TOP_STOCK_LIMIT_PER_SECTOR = 20
+
+# 涨跌停行业分布最多返回的行业数量。
+LIMIT_DISTRIBUTION_SECTOR_LIMIT = 9
+
+# 每个涨跌停行业最多返回的股票数量。
+LIMIT_STOCK_LIMIT_PER_SECTOR = 20
+
 
 
 # 复盘日期统一按照中国上海时间计算。
@@ -34,6 +56,250 @@ TOP_SECTOR_LIMIT = 3
 # 每个热点行业展示的股票数量。
 TOP_STOCK_LIMIT = 10
 
+# 增加统一的非 ST 过滤条件
+def build_non_st_review_condition():
+    """
+    生成风险警示股票过滤条件。
+
+    同时检查：
+    1. 数据库is_st字段
+    2. 股票名称中的ST、*ST、S*ST前缀
+    """
+
+    normalized_name = func.upper(
+        func.trim(
+            func.coalesce(
+                StockDailyReview.name,
+                "",
+            )
+        )
+    )
+
+    return ~or_(
+        StockDailyReview.is_st.is_(
+            True
+        ),
+        normalized_name.like(
+            "ST%"
+        ),
+        normalized_name.like(
+            "*ST%"
+        ),
+        normalized_name.like(
+            "S*ST%"
+        ),
+    )
+
+# 增加涨跌停具体股票查询函数
+def build_limit_sector_details(
+    database_session: Session,
+    trade_date: date,
+    direction: str,
+    sector_limit: int = (
+        LIMIT_DISTRIBUTION_SECTOR_LIMIT
+    ),
+    stock_limit: int = (
+        LIMIT_STOCK_LIMIT_PER_SECTOR
+    ),
+) -> list[dict[str, Any]]:
+    """
+    查询涨停或跌停行业分布以及具体股票。
+
+    direction:
+    up   涨停
+    down 跌停
+    """
+
+    if direction == "up":
+        flag_column = (
+            StockDailyReview.is_limit_up
+        )
+
+        stock_order = (
+            StockDailyReview
+            .limit_streak
+            .desc(),
+
+            StockDailyReview
+            .change_percent
+            .desc(),
+
+            StockDailyReview
+            .amount
+            .desc(),
+        )
+
+    elif direction == "down":
+        flag_column = (
+            StockDailyReview.is_limit_down
+        )
+
+        stock_order = (
+            StockDailyReview
+            .change_percent
+            .asc(),
+
+            StockDailyReview
+            .amount
+            .desc(),
+        )
+
+    else:
+        raise ValueError(
+            "direction只能是up或down"
+        )
+
+    stock_count_expression = (
+        func.count(
+            StockDailyReview.id
+        )
+        .label(
+            "stock_count"
+        )
+    )
+
+    sector_rows = (
+        database_session.execute(
+            select(
+                StockDailyReview.industry,
+                stock_count_expression,
+            )
+            .where(
+                StockDailyReview.trade_date
+                == trade_date,
+
+                flag_column.is_(
+                    True
+                ),
+
+                build_non_st_review_condition(),
+            )
+            .group_by(
+                StockDailyReview.industry
+            )
+            .order_by(
+                stock_count_expression.desc(),
+                StockDailyReview.industry.asc(),
+            )
+            .limit(
+                sector_limit
+            )
+        )
+        .all()
+    )
+
+    result: list[
+        dict[str, Any]
+    ] = []
+
+    for rank, sector_row in enumerate(
+        sector_rows,
+        start=1,
+    ):
+        industry = (
+            sector_row.industry
+            or "未分类"
+        )
+
+        stock_rows = list(
+            database_session.scalars(
+                select(
+                    StockDailyReview
+                )
+                .where(
+                    StockDailyReview.trade_date
+                    == trade_date,
+
+                    StockDailyReview.industry
+                    == sector_row.industry,
+
+                    flag_column.is_(
+                        True
+                    ),
+
+                    build_non_st_review_condition(),
+                )
+                .order_by(
+                    *stock_order
+                )
+                .limit(
+                    stock_limit
+                )
+            ).all()
+        )
+
+        stocks = []
+
+        for stock in stock_rows:
+            stocks.append(
+                {
+                    "code":
+                        stock.code,
+
+                    "name":
+                        stock.name,
+
+                    "change_percent":
+                        stock.change_percent,
+
+                    "latest_price":
+                        stock.latest_price,
+
+                    "amount":
+                        stock.amount,
+
+                    "turnover_rate":
+                        stock.turnover_rate,
+
+                    "volume_ratio":
+                        stock.volume_ratio,
+
+                    "total_market_value":
+                        stock.total_market_value,
+
+                    "main_net_inflow":
+                        stock.main_net_inflow,
+
+                    "shareholder_count":
+                        stock.shareholder_count,
+
+                    "estimated_control_rate":
+                        stock.estimated_control_rate,
+
+                    "limit_streak":
+                        stock.limit_streak,
+
+                    "limit_up_count_10d":
+                        stock.limit_up_count_10d,
+
+                    "limit_reason":
+                        stock.limit_reason,
+                }
+            )
+
+        result.append(
+            {
+                "rank":
+                    rank,
+
+                "industry":
+                    industry,
+
+                "industry_display":
+                    industry,
+
+                "count":
+                    int(
+                        sector_row.stock_count
+                        or 0
+                    ),
+
+                "stocks":
+                    stocks,
+            }
+        )
+
+    return result
 
 def get_current_trade_date() -> date:
     """

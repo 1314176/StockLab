@@ -1481,7 +1481,7 @@ footer {
 .stock-code {
     color: #58758b;
     font-family: Consolas, monospace;
-    font-size: 10px;
+    font-size: 12px;
 }
 
 .stock-price,
@@ -2484,5 +2484,572 @@ footer {
 
     .market-hot-stock-kline {
         height: 96px;
+    }
+}
+
+/* =========================
+   两市成交额历史趋势弹窗
+   ========================= */
+
+body.is-turnover-modal-open {
+    overflow: hidden;
+}
+
+.market-turnover-modal {
+    position: fixed;
+    z-index: 9999;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.market-turnover-modal.is-open {
+    display: flex;
+}
+
+.market-turnover-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(1, 8, 22, 0.82);
+    backdrop-filter: blur(8px);
+}
+
+.market-turnover-dialog {
+    position: relative;
+    z-index: 1;
+    width: min(1100px, 100%);
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    padding: 26px;
+    border: 1px solid rgba(68, 221, 255, 0.28);
+    border-radius: 20px;
+    background:
+        linear-gradient(
+            145deg,
+            rgba(8, 31, 61, 0.99),
+            rgba(4, 14, 34, 0.99)
+        );
+    box-shadow:
+        0 30px 80px rgba(0, 0, 0, 0.48),
+        0 0 50px rgba(68, 221, 255, 0.06);
+}
+
+.market-turnover-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+.market-turnover-dialog-eyebrow {
+    margin: 0;
+    color: #44ddff;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+}
+
+.market-turnover-dialog-header h2 {
+    margin: 7px 0 0;
+    color: #eef9ff;
+    font-size: 26px;
+    line-height: 1.3;
+}
+
+.market-turnover-dialog-description {
+    margin: 7px 0 0;
+    color: #728da5;
+    font-size: 12px;
+}
+
+.market-turnover-modal-close {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(68, 221, 255, 0.2);
+    border-radius: 10px;
+    color: #a8c6d9;
+    background: rgba(4, 17, 39, 0.68);
+    font-size: 25px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.market-turnover-modal-close:hover {
+    border-color: rgba(68, 221, 255, 0.55);
+    color: #ffffff;
+}
+
+.market-turnover-summary-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 22px;
+}
+
+.market-turnover-summary-card {
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid rgba(68, 221, 255, 0.12);
+    border-radius: 12px;
+    background: rgba(4, 18, 42, 0.65);
+}
+
+.market-turnover-summary-card span {
+    display: block;
+    color: #607d95;
+    font-size: 10px;
+}
+
+.market-turnover-summary-card strong {
+    display: block;
+    margin-top: 7px;
+    overflow: hidden;
+    color: #e6f5ff;
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.market-turnover-summary-card strong.is-up {
+    color: #ff657c;
+}
+
+.market-turnover-summary-card strong.is-down {
+    color: #39dfbf;
+}
+
+.market-turnover-summary-card strong.is-neutral {
+    color: #8da8bc;
+}
+
+.market-turnover-history-chart {
+    width: 100%;
+    height: 480px;
+    margin-top: 18px;
+    border: 1px solid rgba(68, 221, 255, 0.12);
+    border-radius: 14px;
+    background:
+        linear-gradient(
+            180deg,
+            rgba(9, 34, 64, 0.5),
+            rgba(3, 14, 33, 0.32)
+        );
+}
+
+.market-turnover-chart-message {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 360px;
+    margin-top: 18px;
+    border: 1px dashed rgba(68, 221, 255, 0.16);
+    border-radius: 14px;
+    color: #6f8ca3;
+    background: rgba(4, 17, 39, 0.36);
+    font-size: 13px;
+}
+
+.market-turnover-chart-message.is-error {
+    color: #ff7188;
+}
+
+.market-turnover-chart-message.is-hidden {
+    display: none;
+}
+
+@media (max-width: 980px) {
+    .market-turnover-summary-grid {
+        grid-template-columns:
+            repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .market-turnover-modal {
+        align-items: flex-start;
+        padding: 12px;
+    }
+
+    .market-turnover-dialog {
+        max-height: calc(100vh - 24px);
+        padding: 18px 14px;
+        border-radius: 16px;
+    }
+
+    .market-turnover-dialog-header h2 {
+        font-size: 21px;
+    }
+
+    .market-turnover-summary-grid {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+
+    .market-turnover-history-chart {
+        height: 390px;
+    }
+}
+
+/* =========================
+   全局字体可读性优化
+   ========================= */
+
+body {
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+/* 表单控件统一放大 */
+button,
+input,
+select,
+textarea {
+    font-size: 14px;
+}
+
+/* 所有数据表格 */
+table th {
+    font-size: 12px;
+}
+
+table td {
+    font-size: 13px;
+}
+
+/* 股票名称 */
+.stock-name {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.45;
+}
+
+/* 股票代码 */
+.stock-code {
+    color: #7692a8;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: 0.05em;
+}
+
+/* 兼容热点股票卡片中的股票代码 */
+.market-hot-stock-code {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+}
+
+/* 表格表头和辅助说明文字 */
+.stock-table th,
+.stock-result-table th {
+    font-size: 12px;
+}
+
+.stock-table td,
+.stock-result-table td {
+    font-size: 13px;
+}
+
+/* 卡片中的小字，不再过小 */
+.market-hot-stock-metric span,
+.market-board-stat small,
+.market-turnover-summary-card span {
+    font-size: 10px;
+}
+
+/* 卡片指标数值 */
+.market-hot-stock-metric strong {
+    font-size: 13px;
+}
+
+/* =========================
+   股票代码可读性优化
+   ========================= */
+
+/* 股票列表中的代码 */
+.stock-code {
+    color: #8fdfff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+    letter-spacing: 0.06em;
+    text-shadow:
+        0 0 8px rgba(68, 221, 255, 0.24);
+}
+
+/* 热点股票卡片右上角代码 */
+.market-hot-stock-code {
+    padding: 3px 7px;
+    border: 1px solid rgba(68, 221, 255, 0.16);
+    border-radius: 6px;
+    color: #9bdfff;
+    background: rgba(68, 221, 255, 0.07);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.06em;
+    text-shadow:
+        0 0 8px rgba(68, 221, 255, 0.22);
+}
+
+/* =========================
+   热点股票卡片宽度优化
+   ========================= */
+
+.market-hot-stock-track {
+    gap: 12px;
+}
+
+/* 宽屏桌面：完整显示4张卡片 */
+@media (min-width: 1101px) {
+    .market-hot-stock-card {
+        flex: 0 0 calc((100% - 36px) / 4);
+        min-width: calc((100% - 36px) / 4);
+    }
+}
+
+/* 平板和较窄桌面：完整显示3张卡片 */
+@media (
+    min-width: 761px
+) and (
+    max-width: 1100px
+) {
+    .market-hot-stock-card {
+        flex: 0 0 calc((100% - 24px) / 3);
+        min-width: calc((100% - 24px) / 3);
+    }
+}
+
+/* 手机端保留左右滑动提示 */
+@media (max-width: 760px) {
+    .market-hot-stock-track {
+        gap: 12px;
+        padding-right: 0;
+        padding-left: 0;
+        scroll-snap-type: x mandatory;
+        scroll-padding-inline: 0;
+    }
+
+    .market-hot-stock-card {
+        flex: 0 0 100%;
+        min-width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+    }
+}
+
+.market-hot-stock-name-row {
+    align-items: center;
+    gap: 8px;
+}
+
+.market-hot-stock-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 16px;
+}
+
+.market-hot-stock-change {
+    flex-shrink: 0;
+    font-size: 15px;
+    white-space: nowrap;
+}
+
+/* =========================
+   涨跌停行业分布
+   ========================= */
+
+.market-limit-distribution {
+    margin-top: 18px;
+    padding: 22px;
+    border: 1px solid rgba(61, 178, 255, 0.22);
+    border-radius: 18px;
+    background:
+        linear-gradient(
+            135deg,
+            rgba(9, 34, 65, 0.96),
+            rgba(5, 17, 40, 0.96)
+        );
+}
+
+.market-limit-distribution-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 18px;
+}
+
+.market-limit-distribution-heading span {
+    color: #44ddff;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+}
+
+.market-limit-distribution-heading h3 {
+    margin: 7px 0 0;
+    color: #edf8ff;
+    font-size: 21px;
+    line-height: 1.35;
+}
+
+.market-limit-distribution-heading small {
+    color: #718da5;
+    font-size: 12px;
+    text-align: right;
+}
+
+.market-limit-distribution-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.market-limit-card {
+    min-width: 0;
+    padding: 18px;
+    border: 1px solid rgba(61, 178, 255, 0.16);
+    border-radius: 14px;
+    background: rgba(4, 18, 42, 0.74);
+}
+
+.market-limit-card.is-limit-up {
+    border-color: rgba(255, 101, 124, 0.22);
+}
+
+.market-limit-card.is-limit-down {
+    border-color: rgba(57, 223, 191, 0.22);
+}
+
+.market-limit-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+}
+
+.market-limit-card-header span {
+    display: block;
+    color: #718da5;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+}
+
+.market-limit-card-header h4 {
+    margin: 6px 0 0;
+    color: #e9f7ff;
+    font-size: 17px;
+    line-height: 1.4;
+}
+
+.market-limit-card-header strong {
+    flex-shrink: 0;
+    font-size: 28px;
+    line-height: 1.2;
+}
+
+.market-limit-card.is-limit-up
+.market-limit-card-header strong {
+    color: #ff657c;
+}
+
+.market-limit-card.is-limit-down
+.market-limit-card-header strong {
+    color: #39dfbf;
+}
+
+.market-limit-card-summary {
+    min-height: 42px;
+    margin: 15px 0 0;
+    color: #a6bdce;
+    font-size: 13px;
+    line-height: 1.75;
+}
+
+.market-limit-sector-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.market-limit-sector-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    padding: 7px 10px;
+    border: 1px solid rgba(116, 162, 194, 0.18);
+    border-radius: 8px;
+    color: #aec6d7;
+    background: rgba(5, 21, 47, 0.82);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.market-limit-sector-tag-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.market-limit-sector-tag-count {
+    flex-shrink: 0;
+    font-weight: 700;
+}
+
+.is-limit-up .market-limit-sector-tag-count {
+    color: #ff7188;
+}
+
+.is-limit-down .market-limit-sector-tag-count {
+    color: #43dfc1;
+}
+
+.market-limit-sector-empty {
+    color: #668399;
+    font-size: 12px;
+}
+
+@media (max-width: 760px) {
+    .market-limit-distribution {
+        padding: 17px 14px;
+    }
+
+    .market-limit-distribution-heading {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .market-limit-distribution-heading small {
+        text-align: left;
+    }
+
+    .market-limit-distribution-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .market-limit-card {
+        padding: 16px 14px;
+    }
+
+    .market-limit-card-header strong {
+        font-size: 24px;
+    }
+
+    .market-limit-card-summary {
+        font-size: 13px;
+    }
+
+    .market-limit-sector-tag {
+        width: 100%;
+        justify-content: space-between;
     }
 }

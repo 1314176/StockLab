@@ -4,10 +4,12 @@
 # @File: main.py
 # @Software: PyCharm
 
-
+# Python 标准库
 from datetime import datetime
 from pathlib import Path
+from threading import Lock
 
+# 第三方库
 from fastapi import (
     Depends,
     FastAPI,
@@ -15,31 +17,56 @@ from fastapi import (
     Query,
     Request,
 )
-
-from sqlalchemy import case, func, or_, select
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import (
+    case,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.orm import Session
 
+# 项目内部模块
 from app.database import get_db
-
 from app.models import (
     MarketDailyReview,
     SectorDailyReview,
     Stock,
     StockDailyReview,
 )
-
 from app.services.hot_stock_kline_service import (
     build_hot_stock_kline_payload,
     load_hot_stock_kline_cache,
 )
 
-from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
-
 
 # 当前 app 文件夹的绝对路径
 BASE_DIR = Path(__file__).resolve().parent
+
+hot_stock_kline_request_lock = Lock()
+
+## 增加配置常量
+# 每日市场复盘展示的热点行业数量。
+MARKET_TOP_SECTOR_LIMIT = 9
+
+# 每个热点行业展示的股票数量。
+MARKET_TOP_STOCK_LIMIT_PER_SECTOR = 20
+
+# 涨停、跌停行业分布展示的行业数量。
+LIMIT_DISTRIBUTION_SECTOR_LIMIT = 9
+
+# 每个涨停、跌停行业最多展示的股票数量。
+LIMIT_DISTRIBUTION_STOCK_LIMIT_PER_SECTOR = 20
+
+# 今日市场复盘股票明细分类。
+MARKET_REVIEW_STOCK_CATEGORY_TITLES = {
+    "limit_up": "涨停股票",
+    "second_board": "二连板股票",
+    "high_board": "三连板及以上股票",
+    "limit_down": "跌停股票",
+}
 
 
 # 创建 FastAPI 应用
@@ -888,43 +915,312 @@ def get_market_review_hot_stock_klines(
         )
 
     try:
-        cached_payload = (
-            load_hot_stock_kline_cache()
-        )
-
-        cache_is_current = (
-                cached_payload is not None
-                and cached_payload.get(
-            "trade_date"
-        )
-                == latest_trade_date.isoformat()
-                and int(
-            cached_payload.get(
-                "days",
-                0,
+        with hot_stock_kline_request_lock:
+            cached_payload = (
+                load_hot_stock_kline_cache()
             )
-        )
-                == days
-        )
 
-        if cache_is_current:
-            return cached_payload
+            cache_is_current = (
+                    cached_payload is not None
 
-        return (
-            build_hot_stock_kline_payload(
-                database_session=db,
-                trade_date=(
-                    latest_trade_date
-                ),
-                days=days,
+                    and cached_payload.get(
+                "trade_date"
             )
-        )
+                    == latest_trade_date.isoformat()
+
+                    and int(
+                cached_payload.get(
+                    "days",
+                    0,
+                )
+            )
+                    == days
+
+                    and int(
+                cached_payload.get(
+                    "failed_count",
+                    0,
+                )
+            )
+                    == 0
+
+                    and int(
+                cached_payload.get(
+                    "success_count",
+                    0,
+                )
+            )
+                    == int(
+                cached_payload.get(
+                    "requested_count",
+                    0,
+                )
+            )
+            )
+
+            if cache_is_current:
+                return cached_payload
+
+            return (
+                build_hot_stock_kline_payload(
+                    database_session=db,
+                    trade_date=(
+                        latest_trade_date
+                    ),
+                    days=days,
+                )
+            )
 
     except RuntimeError as error:
         raise HTTPException(
             status_code=502,
             detail=str(error),
         ) from error
+
+## 历史成交额趋势接口
+@app.get("/api/market-review/history")
+def get_market_review_history(
+    days: int = Query(
+        default=110,
+        ge=5,
+        le=500,
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    返回最近若干个交易日的市场复盘趋势。
+
+    包含：
+    1. 两市成交额
+    2. 较上一交易日变化
+    3. 5日平均成交额
+    4. 10日平均成交额
+    5. 涨跌停和连板数量
+    """
+
+    review_rows = list(
+        db.scalars(
+            select(MarketDailyReview)
+            .order_by(
+                MarketDailyReview
+                .trade_date
+                .desc()
+            )
+            .limit(days)
+        ).all()
+    )
+
+    if not review_rows:
+        raise HTTPException(
+            status_code=404,
+            detail="暂无历史市场复盘数据。",
+        )
+
+    # 数据库查询为日期倒序，
+    # 图表需要从旧日期到新日期。
+    review_rows.reverse()
+
+    turnover_history: list[float] = []
+    history_items = []
+
+    for review in review_rows:
+        total_turnover_yi = round(
+            float(
+                review.total_turnover
+                or 0.0
+            )
+            / 100_000_000,
+            2,
+        )
+
+        turnover_history.append(
+            total_turnover_yi
+        )
+
+        ma5 = None
+        ma10 = None
+
+        if len(turnover_history) >= 5:
+            ma5 = round(
+                sum(
+                    turnover_history[-5:]
+                )
+                / 5,
+                2,
+            )
+
+        if len(turnover_history) >= 10:
+            ma10 = round(
+                sum(
+                    turnover_history[-10:]
+                )
+                / 10,
+                2,
+            )
+
+        turnover_change_yi = (
+            round(
+                float(
+                    review.turnover_change
+                )
+                / 100_000_000,
+                2,
+            )
+            if review.turnover_change
+            is not None
+            else None
+        )
+
+        turnover_change_percent = (
+            round(
+                float(
+                    review
+                    .turnover_change_percent
+                ),
+                2,
+            )
+            if review
+            .turnover_change_percent
+            is not None
+            else None
+        )
+
+        if turnover_change_percent is None:
+            turnover_status = "暂无比较"
+        elif turnover_change_percent >= 3:
+            turnover_status = "明显放量"
+        elif turnover_change_percent > 0:
+            turnover_status = "温和放量"
+        elif turnover_change_percent <= -3:
+            turnover_status = "明显缩量"
+        elif turnover_change_percent < 0:
+            turnover_status = "温和缩量"
+        else:
+            turnover_status = "基本持平"
+
+        history_items.append(
+            {
+                "trade_date":
+                    review.trade_date
+                    .isoformat(),
+
+                "total_turnover":
+                    review.total_turnover,
+
+                "total_turnover_yi":
+                    total_turnover_yi,
+
+                "previous_turnover":
+                    review.previous_turnover,
+
+                "previous_turnover_yi": (
+                    round(
+                        float(
+                            review
+                            .previous_turnover
+                        )
+                        / 100_000_000,
+                        2,
+                    )
+                    if review
+                    .previous_turnover
+                    is not None
+                    else None
+                ),
+
+                "turnover_change":
+                    review.turnover_change,
+
+                "turnover_change_yi":
+                    turnover_change_yi,
+
+                "turnover_change_percent":
+                    turnover_change_percent,
+
+                "turnover_status":
+                    turnover_status,
+
+                "turnover_ma5_yi":
+                    ma5,
+
+                "turnover_ma10_yi":
+                    ma10,
+
+                "limit_up_count":
+                    review.limit_up_count,
+
+                "second_board_count":
+                    review.second_board_count,
+
+                "high_board_count":
+                    review.high_board_count,
+
+                "limit_down_count":
+                    review.limit_down_count,
+            }
+        )
+
+    latest_item = history_items[-1]
+
+    return {
+        "status": "ok",
+
+        "requested_days":
+            days,
+
+        "actual_count":
+            len(history_items),
+
+        "start_date":
+            history_items[0][
+                "trade_date"
+            ],
+
+        "end_date":
+            latest_item[
+                "trade_date"
+            ],
+
+        "latest_summary": {
+            "trade_date":
+                latest_item[
+                    "trade_date"
+                ],
+
+            "total_turnover_yi":
+                latest_item[
+                    "total_turnover_yi"
+                ],
+
+            "turnover_change_yi":
+                latest_item[
+                    "turnover_change_yi"
+                ],
+
+            "turnover_change_percent":
+                latest_item[
+                    "turnover_change_percent"
+                ],
+
+            "turnover_status":
+                latest_item[
+                    "turnover_status"
+                ],
+
+            "turnover_ma5_yi":
+                latest_item[
+                    "turnover_ma5_yi"
+                ],
+
+            "turnover_ma10_yi":
+                latest_item[
+                    "turnover_ma10_yi"
+                ],
+        },
+
+        "items":
+            history_items,
+    }
 
 ## 添加今日市场复盘接口
 @app.get("/api/market-review/today")
@@ -974,7 +1270,7 @@ async def get_today_market_review(
             detail="未找到最新市场复盘记录。",
         )
 
-    # 查询成交额排名前三的热点行业。
+    # 查询成交额排名前九的热点行业。
     top_sectors = list(
         db.scalars(
             select(SectorDailyReview)
@@ -987,11 +1283,13 @@ async def get_today_market_review(
                 .turnover_rank
                 .asc()
             )
-            .limit(3)
+            .limit(
+                MARKET_TOP_SECTOR_LIMIT
+            )
         ).all()
     )
 
-    # 涨停数量最多的三个行业。
+    # 涨停数量最多的九个行业。
     top_limit_up_sectors = list(
         db.scalars(
             select(SectorDailyReview)
@@ -1011,11 +1309,13 @@ async def get_today_market_review(
                 .turnover
                 .desc(),
             )
-            .limit(3)
+            .limit(
+                LIMIT_DISTRIBUTION_SECTOR_LIMIT
+            )
         ).all()
     )
 
-    # 跌停数量最多的三个行业。
+    # 跌停数量最多的九个行业。
     top_limit_down_sectors = list(
         db.scalars(
             select(SectorDailyReview)
@@ -1035,7 +1335,9 @@ async def get_today_market_review(
                 .turnover
                 .desc(),
             )
-            .limit(3)
+            .limit(
+                LIMIT_DISTRIBUTION_SECTOR_LIMIT
+            )
         ).all()
     )
 
@@ -1058,6 +1360,31 @@ async def get_today_market_review(
             )
 
         return industry_name
+
+    # 统一过滤 ST、*ST、S*ST 等风险警示股票。
+    normalized_review_name = func.upper(
+        func.trim(
+            func.coalesce(
+                StockDailyReview.name,
+                "",
+            )
+        )
+    )
+
+    non_st_review_condition = ~or_(
+        StockDailyReview.is_st.is_(
+            True
+        ),
+        normalized_review_name.like(
+            "ST%"
+        ),
+        normalized_review_name.like(
+            "*ST%"
+        ),
+        normalized_review_name.like(
+            "S*ST%"
+        ),
+    )
 
     limit_up_sector_items = [
         {
@@ -1091,19 +1418,27 @@ async def get_today_market_review(
         for sector in top_limit_down_sectors
     ]
 
+    # 组装成交额热点行业TOP9。
+    # 每个行业最多返回20只非ST股票。
     sector_items = []
 
-    for sector in top_sectors:
-        # 行业内按照涨幅和成交额筛选前10只。
+    for sector_rank, sector in enumerate(
+        top_sectors,
+        start=1,
+    ):
         sector_stocks = list(
             db.scalars(
-                select(StockDailyReview)
+                select(
+                    StockDailyReview
+                )
                 .where(
                     StockDailyReview.trade_date
                     == latest_trade_date,
 
                     StockDailyReview.industry
                     == sector.industry,
+
+                    non_st_review_condition,
                 )
                 .order_by(
                     StockDailyReview
@@ -1118,21 +1453,29 @@ async def get_today_market_review(
                     .code
                     .asc(),
                 )
-                .limit(10)
+                .limit(
+                    MARKET_TOP_STOCK_LIMIT_PER_SECTOR
+                )
             ).all()
         )
 
-        stock_items = []
+        top_stock_items = []
 
-        for rank, stock in enumerate(
+        for stock_rank, stock in enumerate(
             sector_stocks,
             start=1,
         ):
-            stock_items.append(
+            top_stock_items.append(
                 {
-                    "rank": rank,
-                    "code": stock.code,
-                    "name": stock.name,
+                    "rank":
+                        stock_rank,
+
+                    "code":
+                        stock.code,
+
+                    "name":
+                        stock.name,
+
                     "industry":
                         stock.industry,
 
@@ -1175,23 +1518,33 @@ async def get_today_market_review(
                         stock.limit_streak,
 
                     "is_limit_up":
-                        stock.is_limit_up,
+                        bool(
+                            stock.is_limit_up
+                        ),
 
                     "is_limit_down":
-                        stock.is_limit_down,
+                        bool(
+                            stock.is_limit_down
+                        ),
 
                     "limit_reason":
                         stock.limit_reason,
 
-                    # K线数据下一步单独接入。
-                    "kline": [],
+                    "updated_at": (
+                        stock.updated_at.isoformat(
+                            sep=" ",
+                            timespec="seconds",
+                        )
+                        if stock.updated_at
+                        else None
+                    ),
                 }
             )
 
         sector_items.append(
             {
                 "rank":
-                    sector.turnover_rank,
+                    sector_rank,
 
                 "industry":
                     sector.industry,
@@ -1204,12 +1557,16 @@ async def get_today_market_review(
                 "turnover":
                     sector.turnover,
 
-                "turnover_yi":
+                "turnover_yi": (
                     round(
-                        sector.turnover
+                        float(
+                            sector.turnover
+                            or 0
+                        )
                         / 100_000_000,
                         2,
-                    ),
+                    )
+                ),
 
                 "turnover_share":
                     sector.turnover_share,
@@ -1220,8 +1577,11 @@ async def get_today_market_review(
                 "limit_down_count":
                     sector.limit_down_count,
 
+                "stock_count":
+                    len(top_stock_items),
+
                 "top_stocks":
-                    stock_items,
+                    top_stock_items,
             }
         )
 
@@ -2001,4 +2361,298 @@ async def get_stocks(
         "sort_by": sort_by,
         "sort_order": sort_order,
         "items": items,
+    }
+
+## 今日市场复盘股票明细接口
+@app.get(
+    "/api/market-review/stocks"
+)
+def get_market_review_stocks(
+    category: str = Query(
+        ...,
+        description=(
+            "limit_up、second_board、"
+            "high_board、limit_down"
+        ),
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    返回最新交易日的涨跌停及连板股票明细。
+    """
+
+    category_title = (
+        MARKET_REVIEW_STOCK_CATEGORY_TITLES
+        .get(category)
+    )
+
+    if category_title is None:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "不支持的股票分类。"
+                "可选值：limit_up、"
+                "second_board、"
+                "high_board、limit_down。"
+            ),
+        )
+
+    latest_trade_date = db.scalar(
+        select(
+            func.max(
+                MarketDailyReview.trade_date
+            )
+        )
+    )
+
+    if latest_trade_date is None:
+        raise HTTPException(
+            status_code=404,
+            detail="暂无市场复盘数据。",
+        )
+
+    # 过滤ST、*ST、S*ST股票。
+    normalized_name = func.upper(
+        func.trim(
+            func.coalesce(
+                StockDailyReview.name,
+                "",
+            )
+        )
+    )
+
+    non_st_condition = ~or_(
+        StockDailyReview.is_st.is_(
+            True
+        ),
+        normalized_name.like(
+            "ST%"
+        ),
+        normalized_name.like(
+            "*ST%"
+        ),
+        normalized_name.like(
+            "S*ST%"
+        ),
+    )
+
+    query_conditions = [
+        StockDailyReview.trade_date
+        == latest_trade_date,
+
+        non_st_condition,
+    ]
+
+    if category == "limit_up":
+        query_conditions.append(
+            StockDailyReview
+            .is_limit_up
+            .is_(True)
+        )
+
+        order_expressions = (
+            StockDailyReview
+            .limit_streak
+            .desc(),
+
+            StockDailyReview
+            .change_percent
+            .desc(),
+
+            StockDailyReview
+            .amount
+            .desc(),
+        )
+
+    elif category == "second_board":
+        query_conditions.extend(
+            [
+                StockDailyReview
+                .is_limit_up
+                .is_(True),
+
+                StockDailyReview
+                .limit_streak
+                == 2,
+            ]
+        )
+
+        order_expressions = (
+            StockDailyReview
+            .amount
+            .desc(),
+
+            StockDailyReview
+            .change_percent
+            .desc(),
+        )
+
+    elif category == "high_board":
+        query_conditions.extend(
+            [
+                StockDailyReview
+                .is_limit_up
+                .is_(True),
+
+                StockDailyReview
+                .limit_streak
+                >= 3,
+            ]
+        )
+
+        order_expressions = (
+            StockDailyReview
+            .limit_streak
+            .desc(),
+
+            StockDailyReview
+            .amount
+            .desc(),
+        )
+
+    else:
+        query_conditions.append(
+            StockDailyReview
+            .is_limit_down
+            .is_(True)
+        )
+
+        order_expressions = (
+            StockDailyReview
+            .change_percent
+            .asc(),
+
+            StockDailyReview
+            .amount
+            .desc(),
+        )
+
+    statement = (
+        select(
+            StockDailyReview,
+            Stock,
+        )
+        .join(
+            Stock,
+            Stock.code
+            == StockDailyReview.code,
+            isouter=True,
+        )
+        .where(
+            *query_conditions
+        )
+        .order_by(
+            *order_expressions
+        )
+    )
+
+    result_rows = list(
+        db.execute(
+            statement
+        ).all()
+    )
+
+    stock_items = []
+
+    for (
+        review,
+        company_stock,
+    ) in result_rows:
+        amount_yi = (
+            round(
+                float(
+                    review.amount
+                    or 0
+                )
+                / 100_000_000,
+                2,
+            )
+        )
+
+        stock_items.append(
+            {
+                "code":
+                    review.code,
+
+                "name":
+                    review.name,
+
+                "industry":
+                    review.industry,
+
+                "main_business": (
+                    company_stock
+                    .main_business
+                    if company_stock
+                    else None
+                ),
+
+                "main_products": (
+                    company_stock
+                    .main_products
+                    if company_stock
+                    else None
+                ),
+
+                "change_percent":
+                    review.change_percent,
+
+                "latest_price":
+                    review.latest_price,
+
+                "amount":
+                    review.amount,
+
+                "amount_yi":
+                    amount_yi,
+
+                "limit_streak":
+                    review.limit_streak,
+
+                "limit_up_count_10d":
+                    review.limit_up_count_10d,
+
+                "is_limit_up":
+                    bool(
+                        review.is_limit_up
+                    ),
+
+                "is_limit_down":
+                    bool(
+                        review.is_limit_down
+                    ),
+
+                "limit_reason":
+                    review.limit_reason,
+
+                "updated_at": (
+                    review.updated_at
+                    .isoformat(
+                        sep=" ",
+                        timespec="seconds",
+                    )
+                    if review.updated_at
+                    else None
+                ),
+            }
+        )
+
+    return {
+        "status": "ok",
+
+        "trade_date":
+            latest_trade_date
+            .isoformat(),
+
+        "category":
+            category,
+
+        "title":
+            category_title,
+
+        "count":
+            len(stock_items),
+
+        "stocks":
+            stock_items,
     }

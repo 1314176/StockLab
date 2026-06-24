@@ -5,22 +5,37 @@
 # @Software: PyCharm
 
 
-## K线服务
+## K线服务模块
+
+# Python 标准库
 import json
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+# 第三方库
 import baostock as bs
-from sqlalchemy import select
+from sqlalchemy import (
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.orm import Session
 
+# 项目内部模块
 from app.database import SessionLocal
 from app.models import (
     MarketDailyReview,
     SectorDailyReview,
     StockDailyReview,
 )
+
+## 添加数量配置
+# K线缓存覆盖的热点行业数量。
+HOT_KLINE_SECTOR_LIMIT = 9
+
+# 每个热点行业缓存的股票数量。
+HOT_KLINE_STOCK_LIMIT_PER_SECTOR = 20
 
 # StockLab 项目根目录。
 PROJECT_ROOT = (
@@ -167,15 +182,15 @@ def safe_float(
 def collect_hot_stocks(
     database_session: Session,
     trade_date: date,
-    sector_limit: int = 3,
-    stock_limit: int = 10,
+    sector_limit: int = HOT_KLINE_SECTOR_LIMIT,
+    stock_limit: int = HOT_KLINE_STOCK_LIMIT_PER_SECTOR,
 ) -> list[dict[str, str]]:
     """
-    查询热点行业及其表现最好的股票。
+    查询热点行业及其表现最好的非ST股票。
 
     默认：
-    前3个成交额热点行业，
-    每个行业前10只股票。
+    前9个成交额热点行业，
+    每个行业前20只股票。
     """
 
     top_sectors = list(
@@ -200,6 +215,31 @@ def collect_hot_stocks(
 
     seen_codes: set[str] = set()
 
+    # 统一过滤 ST、*ST、S*ST 风险警示股票。
+    normalized_review_name = func.upper(
+        func.trim(
+            func.coalesce(
+                StockDailyReview.name,
+                "",
+            )
+        )
+    )
+
+    non_st_review_condition = ~or_(
+        StockDailyReview.is_st.is_(
+            True
+        ),
+        normalized_review_name.like(
+            "ST%"
+        ),
+        normalized_review_name.like(
+            "*ST%"
+        ),
+        normalized_review_name.like(
+            "S*ST%"
+        ),
+    )
+
     for sector in top_sectors:
         sector_stocks = list(
             database_session.scalars(
@@ -210,6 +250,8 @@ def collect_hot_stocks(
 
                     StockDailyReview.industry
                     == sector.industry,
+
+                    non_st_review_condition,
                 )
                 .order_by(
                     StockDailyReview

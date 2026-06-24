@@ -3,17 +3,19 @@
 <head>
     <meta charset="UTF-8">
 
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>{{ page_title }} - {{ system_name }}</title>
 
-    <link
-    rel="stylesheet"
-    href="/static/css/style.css?v=0.6.4"
-    >
+    <link rel="stylesheet" href="/static/css/style.css?v=0.6.9">
+
+    <!-- Apache ECharts -->
+    <script defer src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
+    <script defer src="/static/js/charts.js?v=0.5.4"></script>
+    <script defer src="/static/js/app.js?v=0.8.2"></script>
+
+
+
 </head>
 
 <body>
@@ -129,7 +131,13 @@
                 </p>
 
                 <div class="market-board-stat-grid">
-                    <article class="market-board-stat">
+                    <button
+                        class="market-board-stat market-board-stat-button"
+                        type="button"
+                        data-market-stock-category="limit_up"
+                        aria-controls="market-stock-modal"
+                        title="查看全部涨停股票"
+                    >
                         <span>
                             涨停
                         </span>
@@ -141,9 +149,15 @@
                         <small>
                             当日封板股票
                         </small>
-                    </article>
+                    </button>
 
-                    <article class="market-board-stat">
+                    <button
+                        class="market-board-stat market-board-stat-button"
+                        type="button"
+                        data-market-stock-category="second_board"
+                        aria-controls="market-stock-modal"
+                        title="查看全部二连板股票"
+                    >
                         <span>
                             二连板
                         </span>
@@ -155,9 +169,15 @@
                         <small>
                             连续2个交易日涨停
                         </small>
-                    </article>
+                    </button>
 
-                    <article class="market-board-stat">
+                    <button
+                        class="market-board-stat market-board-stat-button"
+                        type="button"
+                        data-market-stock-category="high_board"
+                        aria-controls="market-stock-modal"
+                        title="查看三连板及以上股票"
+                    >
                         <span>
                             三连板及以上
                         </span>
@@ -169,9 +189,15 @@
                         <small>
                             高度连板股票
                         </small>
-                    </article>
+                    </button>
 
-                    <article class="market-board-stat">
+                    <button
+                        class="market-board-stat market-board-stat-button"
+                        type="button"
+                        data-market-stock-category="limit_down"
+                        aria-controls="market-stock-modal"
+                        title="查看全部跌停股票"
+                    >
                         <span>
                             跌停
                         </span>
@@ -183,10 +209,85 @@
                         <small>
                             当日跌停股票
                         </small>
-                    </article>
-                </div>
+                    </button>
+            </div>
             </div>
 
+            <!-- 涨跌停行业分布 -->
+            <section
+    id="market-limit-distribution"
+    class="market-limit-distribution"
+>
+    <div class="market-limit-distribution-heading">
+        <div>
+            <span>LIMIT DISTRIBUTION</span>
+
+            <h3>涨跌停行业分布</h3>
+        </div>
+
+        <small>
+            展示当日涨停、连板和跌停集中行业
+        </small>
+    </div>
+
+    <div class="market-limit-distribution-grid">
+        <!-- 涨停分布 -->
+        <article class="market-limit-card is-limit-up">
+            <div class="market-limit-card-header">
+                <div>
+                    <span>LIMIT UP</span>
+
+                    <h4>涨停与连板结构</h4>
+                </div>
+
+                <strong id="market-limit-up-total">
+                    -- 只
+                </strong>
+            </div>
+
+            <p
+                id="market-limit-up-summary"
+                class="market-limit-card-summary"
+            >
+                正在加载涨停数据……
+            </p>
+
+            <div
+                id="market-limit-up-sectors"
+                class="market-limit-sector-tags"
+            ></div>
+        </article>
+
+        <!-- 跌停分布 -->
+        <article class="market-limit-card is-limit-down">
+            <div class="market-limit-card-header">
+                <div>
+                    <span>LIMIT DOWN</span>
+
+                    <h4>跌停行业分布</h4>
+                </div>
+
+                <strong id="market-limit-down-total">
+                    -- 只
+                </strong>
+            </div>
+
+            <p
+                id="market-limit-down-summary"
+                class="market-limit-card-summary"
+            >
+                正在加载跌停数据……
+            </p>
+
+            <div
+                id="market-limit-down-sectors"
+                class="market-limit-sector-tags"
+            ></div>
+        </article>
+    </div>
+</section>
+
+            <!-- 成交额热点行业 TOP3 -->
             <div class="market-hot-sector-panel">
                 <div class="market-hot-sector-heading">
                     <div>
@@ -195,7 +296,7 @@
                         </span>
 
                         <h3>
-                            成交额热点行业 TOP3
+                            成交额热点行业 TOP 9
                         </h3>
                     </div>
 
@@ -796,10 +897,236 @@
         </footer>
     </main>
 
+    <!-- 两市成交额历史趋势弹窗 -->
+    <div
+    id="market-turnover-modal"
+    class="market-turnover-modal"
+    aria-hidden="true"
+    >
+    <div
+        class="market-turnover-modal-backdrop"
+        data-turnover-modal-close
+    ></div>
 
-    <!-- Apache ECharts -->
-    <script src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
-    <script src="/static/js/app.js?v=0.7.7"></script>
-    <script src="/static/js/charts.js?v=0.5.4"></script>
+    <section
+        class="market-turnover-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="market-turnover-modal-title"
+    >
+        <header class="market-turnover-dialog-header">
+            <div>
+                <p class="market-turnover-dialog-eyebrow">
+                    MARKET TURNOVER HISTORY
+                </p>
+
+                <h2 id="market-turnover-modal-title">
+                    两市成交额历史趋势
+                </h2>
+
+                <p class="market-turnover-dialog-description">
+                    展示每日成交额、5日均值和10日均值。
+                </p>
+            </div>
+
+            <button
+                id="market-turnover-modal-close"
+                class="market-turnover-modal-close"
+                type="button"
+                aria-label="关闭成交额趋势弹窗"
+            >
+                ×
+            </button>
+        </header>
+
+        <div
+            id="market-turnover-summary-grid"
+            class="market-turnover-summary-grid"
+        >
+            <article class="market-turnover-summary-card">
+                <span>最新交易日</span>
+
+                <strong id="turnover-history-latest-date">
+                    --
+                </strong>
+            </article>
+
+            <article class="market-turnover-summary-card">
+                <span>最新成交额</span>
+
+                <strong id="turnover-history-latest-value">
+                    --
+                </strong>
+            </article>
+
+            <article class="market-turnover-summary-card">
+                <span>较上一交易日</span>
+
+                <strong
+                    id="turnover-history-change"
+                    class="is-neutral"
+                >
+                    --
+                </strong>
+            </article>
+
+            <article class="market-turnover-summary-card">
+                <span>量能状态</span>
+
+                <strong id="turnover-history-status">
+                    --
+                </strong>
+            </article>
+
+            <article class="market-turnover-summary-card">
+                <span>5日平均</span>
+
+                <strong id="turnover-history-ma5">
+                    --
+                </strong>
+            </article>
+
+            <article class="market-turnover-summary-card">
+                <span>10日平均</span>
+
+                <strong id="turnover-history-ma10">
+                    --
+                </strong>
+            </article>
+        </div>
+
+        <div
+            id="market-turnover-chart-loading"
+            class="market-turnover-chart-message"
+        >
+            正在加载成交额历史数据……
+        </div>
+
+        <div
+            id="market-turnover-history-chart"
+            class="market-turnover-history-chart"
+        ></div>
+    </section>
+</div>
+
+<!-- 今日市场复盘股票明细弹窗 -->
+<div
+    id="market-stock-modal"
+    class="market-stock-modal"
+    aria-hidden="true"
+    hidden
+>
+    <div
+        class="market-stock-modal-backdrop"
+        data-market-stock-modal-close
+    ></div>
+
+    <section
+        class="market-stock-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="market-stock-modal-title"
+    >
+        <header class="market-stock-dialog-header">
+            <div>
+                <p class="market-stock-dialog-eyebrow">
+                    MARKET STOCK DETAILS
+                </p>
+
+                <h2 id="market-stock-modal-title">
+                    股票明细
+                </h2>
+
+                <p class="market-stock-dialog-description">
+                    <span id="market-stock-modal-date">
+                        --
+                    </span>
+
+                    <span>
+                        ·
+                    </span>
+
+                    <span id="market-stock-modal-count">
+                        共 -- 只
+                    </span>
+                </p>
+            </div>
+
+            <button
+                id="market-stock-modal-close"
+                class="market-stock-modal-close"
+                type="button"
+                aria-label="关闭股票明细弹窗"
+            >
+                ×
+            </button>
+        </header>
+
+        <div
+            id="market-stock-modal-loading"
+            class="market-stock-modal-message"
+        >
+            正在加载股票明细……
+        </div>
+
+        <div class="market-stock-table-scroll">
+            <table class="market-stock-table">
+                <thead>
+                    <tr>
+                        <th>
+                            股票
+                        </th>
+
+                        <th>
+                            所属行业
+                        </th>
+
+                        <th>
+                            主营业务
+                        </th>
+
+                        <th>
+                            主要产品
+                        </th>
+
+                        <th>
+                            涨跌幅
+                        </th>
+
+                        <th>
+                            收盘价
+                        </th>
+
+                        <th>
+                            成交额
+                        </th>
+
+                        <th>
+                            连板数
+                        </th>
+
+                        <th>
+                            近10日涨停
+                        </th>
+                    </tr>
+                </thead>
+
+                <tbody id="market-stock-modal-body">
+                    <tr>
+                        <td
+                            colspan="9"
+                            class="market-stock-modal-empty"
+                        >
+                            正在等待股票数据……
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+
+
 </body>
 </html>

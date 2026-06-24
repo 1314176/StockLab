@@ -58,6 +58,34 @@ class Stock(Base):
         index=True,
     )
 
+    # 公司主营业务。
+    main_business: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    # 公司主要产品及服务。
+    main_products: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    # 最近一次检查公司资料的时间。
+    company_profile_checked_at: Mapped[
+        datetime | None
+    ] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    # 公司资料内容最近一次发生变化的时间。
+    company_profile_updated_at: Mapped[
+        datetime | None
+    ] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
     # 最新价格
     latest_price: Mapped[float | None] = mapped_column(
         Float,
@@ -229,6 +257,40 @@ class MarketDailyReview(Base):
         Integer,
         nullable=False,
         default=0,
+    )
+
+    # 市场复盘增加 AI 字段
+    # DeepSeek生成的市场成交额原因分析。
+    ai_turnover_reason: Mapped[
+        str | None
+    ] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    # 本次分析使用的模型。
+    ai_analysis_model: Mapped[
+        str | None
+    ] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+
+    # pending / success / failed。
+    ai_analysis_status: Mapped[
+        str
+    ] = mapped_column(
+        String(20),
+        nullable=False,
+        default="pending",
+    )
+
+    # AI分析完成时间。
+    ai_analysis_generated_at: Mapped[
+        datetime | None
+    ] = mapped_column(
+        DateTime,
+        nullable=True,
     )
 
     updated_at: Mapped[datetime] = mapped_column(
@@ -424,6 +486,14 @@ class StockDailyReview(Base):
         default=0,
     )
 
+    # 是否为ST、*ST等风险警示股票。
+    is_st: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        index=True,
+    )
+
     is_limit_up: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -441,6 +511,169 @@ class StockDailyReview(Base):
         Text,
         nullable=False,
         default="",
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=datetime.now,
+        onupdate=datetime.now,
+    )
+
+
+class StockDailyBar(Base):
+    """
+    股票历史日行情表。
+
+    每一行代表：
+    某只股票在某一个交易日的日线行情。
+    """
+
+    __tablename__ = "stock_daily_bars"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "trade_date",
+            "code",
+            name="uq_stock_daily_bar_date_code",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True,
+    )
+
+    # 交易日期。
+    trade_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False,
+        index=True,
+    )
+
+    # 六位股票代码。
+    code: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        index=True,
+    )
+
+    # 股票名称。
+    name: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default="",
+    )
+
+    # SH 或 SZ。
+    exchange: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default="",
+        index=True,
+    )
+
+    # 当前使用证监会行业分类。
+    industry: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+        default="未分类",
+        index=True,
+    )
+
+    open_price: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    high_price: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    low_price: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    close_price: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # 前一个交易日收盘价。
+    preclose_price: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # 成交量，BaoStock原始单位。
+    volume: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # 成交额，单位：元。
+    amount: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # 换手率，单位：百分比。
+    turnover_rate: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # 涨跌幅，单位：百分比。
+    change_percent: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # 1表示正常交易，0表示停牌。
+    trade_status: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+    )
+
+    # 是否风险警示股票。
+    is_st: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+
+    # 当日是否涨停。
+    is_limit_up: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        index=True,
+    )
+
+    # 当日是否跌停。
+    is_limit_down: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        index=True,
+    )
+
+    # 截至当日的连续涨停天数。
+    limit_streak: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+    )
+
+    # 截至当日最近10个交易日的涨停次数。
+    limit_up_count_10d: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
     )
 
     updated_at: Mapped[datetime] = mapped_column(
