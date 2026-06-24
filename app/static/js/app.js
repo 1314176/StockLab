@@ -14,6 +14,9 @@ const marketReviewApiUrl =
 const marketReviewStocksApiUrl =
     "/api/market-review/stocks";
 
+const marketReviewAiAnalysisApiUrl =
+    "/api/market-review/ai-analysis";
+
 // 增加前端数量常量
 const MARKET_HOT_STOCK_LIMIT_PER_SECTOR = 20;
 
@@ -1573,23 +1576,40 @@ function renderMarketHotStockKline(
         stockCode
     ] = chart;
 
+    const amountValues =
+        Array.isArray(
+            klineData.amounts_yi
+        )
+            ? klineData.amounts_yi
+            : [];
+
     chart.setOption(
         {
             animation: false,
 
-            grid: {
-                top: 8,
-                right: 7,
-                bottom: 8,
-                left: 7
-            },
+            grid: [
+                {
+                    top: 8,
+                    right: 7,
+                    height: "58%",
+                    left: 7
+                },
+                {
+                    right: 7,
+                    bottom: 28,
+                    height: "20%",
+                    left: 34
+                }
+            ],
 
             tooltip: {
                 trigger: "axis",
+                triggerOn: "mousemove|click",
+                showContent: true,
                 confine: true,
 
                 axisPointer: {
-                    type: "cross",
+                    type: "line",
 
                     lineStyle: {
                         color:
@@ -1609,8 +1629,15 @@ function renderMarketHotStockKline(
                 },
 
                 formatter(params) {
+                    const pointList =
+                        (
+                            Array.isArray(params)
+                                ? params
+                                : [params]
+                        ).filter(Boolean);
+
                     const candle =
-                        params.find(
+                        pointList.find(
                             (item) => {
                                 return (
                                     item.seriesType
@@ -1619,78 +1646,231 @@ function renderMarketHotStockKline(
                             }
                         );
 
-                    if (!candle) {
+                    const amount =
+                        pointList.find(
+                            (item) => {
+                                return (
+                                    item.seriesName
+                                    === "成交额"
+                                );
+                            }
+                        );
+
+                    const firstPoint =
+                        pointList[0];
+
+                    const dataIndex =
+                        candle
+                            ? candle.dataIndex
+                            : (
+                                firstPoint
+                                    ? firstPoint.dataIndex
+                                    : -1
+                            );
+
+                    if (
+                        !Number.isInteger(dataIndex)
+                        || dataIndex < 0
+                    ) {
                         return "";
                     }
 
                     const value =
-                        candle.data;
+                        candle
+                            && Array.isArray(
+                                candle.data
+                            )
+                            ? candle.data
+                            : klineData.values[
+                                dataIndex
+                            ];
+
+                    if (
+                        !Array.isArray(value)
+                        || value.length < 4
+                    ) {
+                        return "";
+                    }
 
                     const date =
-                        candle.axisValue;
+                        (
+                            firstPoint
+                            && firstPoint.axisValue
+                        )
+                        || klineData.dates[
+                            dataIndex
+                        ]
+                        || "--";
+
+                    const amountValue =
+                        amount
+                        && Number.isFinite(
+                            Number(amount.data)
+                        )
+                            ? Number(amount.data)
+                            : Number(
+                                amountValues[
+                                    dataIndex
+                                ]
+                            );
+
+                    const amountText =
+                        Number.isFinite(amountValue)
+                            ? `${formatReviewNumber(
+                                amountValue
+                            )} 亿元`
+                            : "--";
 
                     return `
                         <strong>${date}</strong>
                         <br>
-                        开盘：${value[0]}
+                        开盘：${formatReviewNumber(value[0])}
                         <br>
-                        收盘：${value[1]}
+                        收盘：${formatReviewNumber(value[1])}
                         <br>
-                        最低：${value[2]}
+                        最低：${formatReviewNumber(value[2])}
                         <br>
-                        最高：${value[3]}
+                        最高：${formatReviewNumber(value[3])}
+                        <br>
+                        每日成交额：${amountText}
                     `;
                 }
             },
 
-            xAxis: {
-                type: "category",
-                data: klineData.dates,
-                boundaryGap: true,
+            axisPointer: {
+                link: [
+                    {
+                        xAxisIndex: [
+                            0,
+                            1
+                        ]
+                    }
+                ],
 
-                axisLine: {
-                    show: false
-                },
-
-                axisTick: {
-                    show: false
-                },
-
-                axisLabel: {
-                    show: false
-                },
-
-                splitLine: {
+                label: {
                     show: false
                 }
             },
 
-            yAxis: {
-                type: "value",
-                scale: true,
+            xAxis: [
+                {
+                    type: "category",
+                    data: klineData.dates,
+                    boundaryGap: true,
 
-                axisLine: {
-                    show: false
+                    axisLine: {
+                        show: false
+                    },
+
+                    axisTick: {
+                        show: false
+                    },
+
+                    axisLabel: {
+                        show: false
+                    },
+
+                    axisPointer: {
+                        label: {
+                            show: false
+                        }
+                    },
+
+                    splitLine: {
+                        show: false
+                    }
                 },
+                {
+                    type: "category",
+                    gridIndex: 1,
+                    data: klineData.dates,
+                    boundaryGap: true,
 
-                axisTick: {
-                    show: false
+                    axisLine: {
+                        show: false
+                    },
+
+                    axisTick: {
+                        show: false
+                    },
+
+                    axisLabel: {
+                        show: false
+                    },
+
+                    axisPointer: {
+                        label: {
+                            show: false
+                        }
+                    },
+
+                    splitLine: {
+                        show: false
+                    }
                 },
+            ],
 
-                axisLabel: {
-                    show: false
+            yAxis: [
+                {
+                    type: "value",
+                    scale: true,
+
+                    axisLine: {
+                        show: false
+                    },
+
+                    axisTick: {
+                        show: false
+                    },
+
+                    axisLabel: {
+                        show: false
+                    },
+
+                    axisPointer: {
+                        label: {
+                            show: false
+                        }
+                    },
+
+                    splitLine: {
+                        show: true,
+
+                        lineStyle: {
+                            color:
+                                "rgba(88, 140, 178, 0.08)",
+                            type: "dashed"
+                        }
+                    }
                 },
+                {
+                    type: "value",
+                    gridIndex: 1,
+                    scale: true,
 
-                splitLine: {
-                    show: true,
+                    axisLine: {
+                        show: false
+                    },
 
-                    lineStyle: {
-                        color:
-                            "rgba(88, 140, 178, 0.08)",
-                        type: "dashed"
+                    axisTick: {
+                        show: false
+                    },
+
+                    axisLabel: {
+                        show: false
+                    },
+
+                    axisPointer: {
+                        label: {
+                            show: false
+                        }
+                    },
+
+                    splitLine: {
+                        show: false
                     }
                 }
-            },
+            ],
 
             series: [
                 {
@@ -1717,6 +1897,41 @@ function renderMarketHotStockKline(
                     emphasis: {
                         itemStyle: {
                             borderWidth: 2
+                        }
+                    }
+                },
+                {
+                    name: "成交额",
+                    type: "bar",
+                    xAxisIndex: 1,
+                    yAxisIndex: 1,
+                    data: amountValues,
+                    barMaxWidth: 8,
+
+                    itemStyle: {
+                        color(params) {
+                            const candle =
+                                klineData.values[
+                                    params.dataIndex
+                                ];
+
+                            if (
+                                !Array.isArray(
+                                    candle
+                                )
+                                || candle.length < 2
+                            ) {
+                                return (
+                                    "rgba(68, 221, 255, 0.35)"
+                                );
+                            }
+
+                            return (
+                                Number(candle[1])
+                                >= Number(candle[0])
+                            )
+                                ? "rgba(255, 95, 120, 0.55)"
+                                : "rgba(47, 215, 181, 0.55)";
                         }
                     }
                 }
@@ -2855,7 +3070,7 @@ function renderMarketTurnoverHistoryChart(
                 right: 18,
 
                 data: [
-                    "每日成交额",
+                    "每日成交额（亿元）",
                     "5日均值",
                     "10日均值"
                 ],
@@ -3035,11 +3250,16 @@ function renderMarketTurnoverHistoryChart(
                     formatter(value) {
                         if (value >= 10000) {
                             return (
-                                `${value / 10000}万`
+                                `${formatReviewNumber(
+                                    value / 10000
+                                )}万亿`
                             );
                         }
 
-                        return value;
+                        return `${formatReviewNumber(
+                            value,
+                            0
+                        )}亿`;
                     }
                 },
 
@@ -3086,7 +3306,7 @@ function renderMarketTurnoverHistoryChart(
 
             series: [
                 {
-                    name: "每日成交额",
+                    name: "每日成交额（亿元）",
                     type: "bar",
                     data: turnoverValues,
                     barMaxWidth: 15,
@@ -3348,6 +3568,17 @@ function createMarketLimitSectorTag(
     tag.className =
         "market-limit-sector-tag";
 
+    const header =
+        document.createElement(
+            "button"
+        );
+
+    header.type =
+        "button";
+
+    header.className =
+        "market-limit-sector-tag-header";
+
     const name =
         document.createElement(
             "span"
@@ -3377,9 +3608,129 @@ function createMarketLimitSectorTag(
             sector.count
         ) || 0} 只`;
 
-    tag.append(
+    header.append(
         name,
         count
+    );
+
+    const stockList =
+        document.createElement(
+            "div"
+        );
+
+    stockList.className =
+        "market-limit-sector-stock-list";
+
+    stockList.hidden =
+        true;
+
+    const stocks =
+        Array.isArray(
+            sector.stocks
+        )
+            ? sector.stocks
+            : [];
+
+    if (stocks.length === 0) {
+        const empty =
+            document.createElement(
+                "span"
+            );
+
+        empty.className =
+            "market-limit-sector-stock-empty";
+
+        empty.textContent =
+            "暂无股票明细";
+
+        stockList.appendChild(
+            empty
+        );
+    } else {
+        stocks.forEach((stock) => {
+            const stockItem =
+                document.createElement(
+                    "div"
+                );
+
+            stockItem.className =
+                "market-limit-sector-stock-item";
+
+            const stockName =
+                document.createElement(
+                    "strong"
+                );
+
+            stockName.textContent =
+                `${stock.name || "--"} `
+                + `${stock.code || "--"}`;
+
+            const stockMeta =
+                document.createElement(
+                    "span"
+                );
+
+            const changeValue =
+                Number(
+                    stock.change_percent
+                );
+
+            const changeText =
+                Number.isFinite(
+                    changeValue
+                )
+                    ? (
+                        `${changeValue >= 0
+                            ? "+"
+                            : ""}`
+                        + `${changeValue.toFixed(
+                            2
+                        )}%`
+                    )
+                    : "--";
+
+            const amountText =
+                isMissingReviewValue(
+                    stock.amount_yi
+                )
+                    ? "--"
+                    : `${formatReviewNumber(
+                        stock.amount_yi
+                    )}亿元`;
+
+            stockMeta.textContent =
+                `${changeText} · ${amountText}`;
+
+            stockItem.append(
+                stockName,
+                stockMeta
+            );
+
+            stockList.appendChild(
+                stockItem
+            );
+        });
+    }
+
+    header.addEventListener(
+        "click",
+        () => {
+            const nextHidden =
+                !stockList.hidden;
+
+            stockList.hidden =
+                nextHidden;
+
+            tag.classList.toggle(
+                "is-expanded",
+                !nextHidden
+            );
+        }
+    );
+
+    tag.append(
+        header,
+        stockList
     );
 
     return tag;
@@ -3497,7 +3848,6 @@ function renderMarketLimitDistribution(
             `;
         } else {
             limitUpSectors
-                .slice(0, 3)
                 .forEach((sector) => {
                     limitUpContainer
                         .appendChild(
@@ -3528,7 +3878,6 @@ function renderMarketLimitDistribution(
             `;
         } else {
             limitDownSectors
-                .slice(0, 3)
                 .forEach((sector) => {
                     limitDownContainer
                         .appendChild(
@@ -3537,6 +3886,166 @@ function renderMarketLimitDistribution(
                             )
                         );
                 });
+        }
+    }
+}
+
+function renderMarketAiAnalysis(
+    summary
+) {
+    const textElement =
+        document.getElementById(
+            "market-ai-analysis-text"
+        );
+
+    const metaElement =
+        document.getElementById(
+            "market-ai-analysis-meta"
+        );
+
+    if (!textElement) {
+        return;
+    }
+
+    const analysis =
+        summary
+        && summary.ai_turnover_reason
+            ? summary.ai_turnover_reason
+            : "";
+
+    if (!analysis) {
+        textElement.textContent =
+            "暂未生成AI分析。";
+
+        if (metaElement) {
+            metaElement.textContent =
+                summary
+                && summary.ai_analysis_status
+                    ? `状态：${summary.ai_analysis_status}`
+                    : "--";
+        }
+
+        return;
+    }
+
+    textElement.textContent =
+        analysis;
+
+    if (metaElement) {
+        const model =
+            summary.ai_analysis_model
+            || "DeepSeek";
+
+        const generatedAt =
+            summary.ai_analysis_generated_at
+            || "--";
+
+        metaElement.textContent =
+            `${model} · ${generatedAt}`;
+    }
+}
+
+async function runMarketAiAnalysis() {
+    const button =
+        document.getElementById(
+            "market-ai-analysis-button"
+        );
+
+    const textElement =
+        document.getElementById(
+            "market-ai-analysis-text"
+        );
+
+    const metaElement =
+        document.getElementById(
+            "market-ai-analysis-meta"
+        );
+
+    if (button) {
+        button.disabled = true;
+
+        button.textContent =
+            "分析中";
+    }
+
+    if (textElement) {
+        textElement.textContent =
+            "正在调用DeepSeek生成分析……";
+    }
+
+    try {
+        const response = await fetch(
+            `${marketReviewAiAnalysisApiUrl}?scope=all`,
+            {
+                method: "POST",
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            let message =
+                `AI分析接口失败：HTTP ${response.status}`;
+
+            try {
+                const errorData =
+                    await response.json();
+
+                if (errorData.detail) {
+                    message =
+                        errorData.detail;
+                }
+            } catch (
+                parseError
+            ) {
+                console.warn(
+                    "无法解析AI分析错误信息：",
+                    parseError
+                );
+            }
+
+            throw new Error(
+                message
+            );
+        }
+
+        const data =
+            await response.json();
+
+        if (
+            data.turnover
+            && data.turnover.status
+            === "not_configured"
+        ) {
+            throw new Error(
+                data.turnover.message
+            );
+        }
+
+        await loadTodayMarketReview();
+
+    } catch (error) {
+        console.error(
+            "Market AI analysis error:",
+            error
+        );
+
+        if (textElement) {
+            textElement.textContent =
+                error.message
+                || "AI分析生成失败";
+        }
+
+        if (metaElement) {
+            metaElement.textContent =
+                "生成失败";
+        }
+
+    } finally {
+        if (button) {
+            button.disabled = false;
+
+            button.textContent =
+                "生成AI分析";
         }
     }
 }
@@ -3641,6 +4150,10 @@ function renderMarketReview(
     // 调用涨跌停行业渲染函数
     renderMarketLimitDistribution(
         data
+    );
+
+    renderMarketAiAnalysis(
+        summary
     );
 
     renderMarketHotSectors(
@@ -4272,6 +4785,18 @@ bindMarketTurnoverModalEvents();
 bindMarketStockModalCloseEvents();
 
 bindMarketStockModalOpenEvents();
+
+const marketAiAnalysisButton =
+    document.getElementById(
+        "market-ai-analysis-button"
+    );
+
+if (marketAiAnalysisButton) {
+    marketAiAnalysisButton.addEventListener(
+        "click",
+        runMarketAiAnalysis
+    );
+}
 
 loadStocks();
 

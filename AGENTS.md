@@ -10,7 +10,7 @@
 ## 工作方式
 
 - 开始修改前，先阅读相关代码并说明问题原因。
-- 修改前先列出：
+- 修改前先重点突出并列出：
   1. 要修改的文件路径。
   2. 要搜索的代码内容。
   3. 准备修改的位置。
@@ -40,7 +40,98 @@
   4. 常量。
   5. 全局变量。
 - 不同导入分组之间保留一个空行。
-- 函数说明性注释写在函数定义的上一行。
+
+### 强制函数注释规则
+
+* 每次新增或修改 Python 函数、异步函数或类方法时，必须添加一行中文功能注释。
+* 即使只修改函数内部代码，也必须检查该函数是否已有符合要求的注释；没有则必须补充。
+* 注释必须说明函数的实际用途，不能只写“处理数据”“获取数据”等过于笼统的内容。
+* 普通函数的注释必须紧邻 `def` 或 `async def` 的上一行。
+* 函数存在装饰器时，注释必须写在第一个装饰器的上一行。
+* 不要为了补充注释而修改本次任务无关的旧函数。
+* 缺少函数注释时，任务视为没有完成，不能直接宣布修改完成。
+* 完成代码修改后，必须检查本次新增或修改的所有 `def` 和 `async def`。
+* 最终回复中必须明确写出：`函数注释检查：通过`；如果没有通过，必须指出具体文件和函数。
+
+正确示例：
+
+```python
+# Python 标准库
+from datetime import datetime
+from pathlib import Path
+from threading import Lock
+
+# 第三方库
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+)
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import (
+    case,
+    func,
+    or_,
+    select,
+)
+from sqlalchemy.orm import Session
+
+# 项目内部模块
+from app.database import get_db
+from app.models import (
+    MarketDailyReview,
+    SectorDailyReview,
+    Stock,
+    StockDailyReview,
+)
+from app.services.deepseek_analysis_service import (
+    analyze_hot_sector_limit_reasons,
+    analyze_market_turnover,
+)
+from app.services.hot_stock_kline_service import (
+    HOT_KLINE_SECTOR_LIMIT,
+    build_hot_stock_kline_payload,
+    load_hot_stock_kline_cache,
+)
+from app.services.market_review_service import (
+    build_limit_sector_details,
+)
+```
+
+```python
+# 根据股票代码查询股票基础信息
+def get_stock_info(stock_code: str) -> dict:
+    ...
+```
+
+存在装饰器时的正确示例：
+
+```python
+# 查询当天的市场复盘数据
+@router.get("/market-review")
+async def get_market_review() -> dict:
+    ...
+```
+
+错误示例：
+
+```python
+def get_stock_info(stock_code: str) -> dict:
+    ...
+```
+
+下面这种注释也不合格：
+
+```python
+# 获取数据
+def get_stock_info(stock_code: str) -> dict:
+    ...
+```
+
 - 新增函数应尽量职责单一，避免过长函数。
 - 新增 Python 函数时尽量添加类型标注。
 - 保持变量名、函数名和类名清晰，不使用无意义缩写。

@@ -36,9 +36,23 @@ from app.models import (
     Stock,
     StockDailyReview,
 )
+from app.services.deepseek_analysis_service import (
+    analyze_hot_sector_limit_reasons,
+    analyze_market_turnover,
+)
 from app.services.hot_stock_kline_service import (
+    HOT_KLINE_SECTOR_LIMIT,
     build_hot_stock_kline_payload,
     load_hot_stock_kline_cache,
+)
+from app.services.hot_stock_data_enrichment_service import (
+    clean_company_text,
+    fetch_with_retry,
+    load_ths_company_profile,
+    should_refresh_company_profile,
+)
+from app.services.market_review_service import (
+    build_limit_sector_details,
 )
 
 
@@ -67,6 +81,142 @@ MARKET_REVIEW_STOCK_CATEGORY_TITLES = {
     "high_board": "三连板及以上股票",
     "limit_down": "跌停股票",
 }
+
+
+# 构建接口使用的公司主营资料字段。
+def build_company_profile_payload(
+    stock_record: Stock | None,
+) -> dict[str, str | None]:
+    """
+    返回清洗后的主营业务和主要产品。
+    """
+
+    if stock_record is None:
+        return {
+            "main_business": None,
+            "main_products": None,
+        }
+
+    return {
+        "main_business": clean_company_text(
+            stock_record.main_business
+        ),
+
+        "main_products": clean_company_text(
+            stock_record.main_products
+        ),
+    }
+
+
+# 按需补齐市场复盘股票的公司主营资料。
+def enrich_company_profiles_for_market_rows(
+    database_session: Session,
+    result_rows: list,
+) -> None:
+    """
+    为弹窗股票明细补齐主营业务和主要产品。
+    """
+
+    profile_check_time = datetime.now()
+    touched_codes: set[str] = set()
+    has_database_change = False
+
+    for (
+        review,
+        company_stock,
+    ) in result_rows:
+        if (
+            company_stock is None
+            or company_stock.code
+            in touched_codes
+        ):
+            continue
+
+        touched_codes.add(
+            company_stock.code
+        )
+
+        if not should_refresh_company_profile(
+            stock_record=company_stock,
+            current_time=profile_check_time,
+        ):
+            continue
+
+        company_profile_data = fetch_with_retry(
+            label=(
+                "同花顺公司资料 "
+                f"{review.code}"
+            ),
+            callback=(
+                lambda current_code=review.code:
+                load_ths_company_profile(
+                    current_code
+                )
+            ),
+            attempts=1,
+        )
+
+        if not company_profile_data:
+            continue
+
+        new_main_business = clean_company_text(
+            company_profile_data.get(
+                "main_business"
+            )
+        )
+
+        new_main_products = clean_company_text(
+            company_profile_data.get(
+                "main_products"
+            )
+        )
+
+        existing_main_business = clean_company_text(
+            company_stock.main_business
+        )
+
+        existing_main_products = clean_company_text(
+            company_stock.main_products
+        )
+
+        profile_changed = False
+
+        if (
+            new_main_business
+            and new_main_business
+            != existing_main_business
+        ):
+            company_stock.main_business = (
+                new_main_business
+            )
+            profile_changed = True
+
+        if (
+            new_main_products
+            and new_main_products
+            != existing_main_products
+        ):
+            company_stock.main_products = (
+                new_main_products
+            )
+            profile_changed = True
+
+        company_stock.company_profile_checked_at = (
+            profile_check_time
+        )
+
+        if profile_changed:
+            company_stock.company_profile_updated_at = (
+                profile_check_time
+            )
+            company_stock.updated_at = (
+                profile_check_time
+            )
+
+        has_database_change = True
+
+    if has_database_change:
+        database_session.commit()
 
 
 # 创建 FastAPI 应用
@@ -936,6 +1086,19 @@ def get_market_review_hot_stock_klines(
             )
                     == days
 
+                    and cached_payload.get(
+                "coverage_version"
+            )
+                    == "top9_amount_v1"
+
+                    and int(
+                cached_payload.get(
+                    "sector_limit",
+                    0,
+                )
+            )
+                    >= HOT_KLINE_SECTOR_LIMIT
+
                     and int(
                 cached_payload.get(
                     "failed_count",
@@ -1289,58 +1452,6 @@ async def get_today_market_review(
         ).all()
     )
 
-    # 涨停数量最多的九个行业。
-    top_limit_up_sectors = list(
-        db.scalars(
-            select(SectorDailyReview)
-            .where(
-                SectorDailyReview.trade_date
-                == latest_trade_date,
-
-                SectorDailyReview.limit_up_count
-                > 0,
-            )
-            .order_by(
-                SectorDailyReview
-                .limit_up_count
-                .desc(),
-
-                SectorDailyReview
-                .turnover
-                .desc(),
-            )
-            .limit(
-                LIMIT_DISTRIBUTION_SECTOR_LIMIT
-            )
-        ).all()
-    )
-
-    # 跌停数量最多的九个行业。
-    top_limit_down_sectors = list(
-        db.scalars(
-            select(SectorDailyReview)
-            .where(
-                SectorDailyReview.trade_date
-                == latest_trade_date,
-
-                SectorDailyReview.limit_down_count
-                > 0,
-            )
-            .order_by(
-                SectorDailyReview
-                .limit_down_count
-                .desc(),
-
-                SectorDailyReview
-                .turnover
-                .desc(),
-            )
-            .limit(
-                LIMIT_DISTRIBUTION_SECTOR_LIMIT
-            )
-        ).all()
-    )
-
     def format_industry_name(
         industry_name: str,
     ) -> str:
@@ -1360,6 +1471,71 @@ async def get_today_market_review(
             )
 
         return industry_name
+
+    # 格式化涨跌停行业分布并补充股票展示字段。
+    def format_limit_sector_items(
+        items: list[dict],
+    ) -> list[dict]:
+        """
+        补充行业展示名和股票成交额亿元字段。
+        """
+
+        formatted_items = []
+
+        for item in items:
+            stocks = []
+
+            for stock in item.get(
+                "stocks",
+                [],
+            ):
+                amount_yi = (
+                    round(
+                        float(
+                            stock.get("amount")
+                            or 0
+                        )
+                        / 100_000_000,
+                        2,
+                    )
+                )
+
+                stocks.append(
+                    {
+                        **stock,
+                        "industry":
+                            item.get(
+                                "industry",
+                                "未分类",
+                            ),
+                        "industry_display":
+                            format_industry_name(
+                                item.get(
+                                    "industry",
+                                    "未分类",
+                                )
+                            ),
+                        "amount_yi":
+                            amount_yi,
+                    }
+                )
+
+            formatted_items.append(
+                {
+                    **item,
+                    "industry_display":
+                        format_industry_name(
+                            item.get(
+                                "industry",
+                                "未分类",
+                            )
+                        ),
+                    "stocks":
+                        stocks,
+                }
+            )
+
+        return formatted_items
 
     # 统一过滤 ST、*ST、S*ST 等风险警示股票。
     normalized_review_name = func.upper(
@@ -1386,37 +1562,37 @@ async def get_today_market_review(
         ),
     )
 
-    limit_up_sector_items = [
-        {
-            "industry":
-                sector.industry,
-
-            "industry_display":
-                format_industry_name(
-                    sector.industry
+    limit_up_sector_items = (
+        format_limit_sector_items(
+            build_limit_sector_details(
+                database_session=db,
+                trade_date=latest_trade_date,
+                direction="up",
+                sector_limit=(
+                    LIMIT_DISTRIBUTION_SECTOR_LIMIT
                 ),
-
-            "count":
-                sector.limit_up_count,
-        }
-        for sector in top_limit_up_sectors
-    ]
-
-    limit_down_sector_items = [
-        {
-            "industry":
-                sector.industry,
-
-            "industry_display":
-                format_industry_name(
-                    sector.industry
+                stock_limit=(
+                    LIMIT_DISTRIBUTION_STOCK_LIMIT_PER_SECTOR
                 ),
+            )
+        )
+    )
 
-            "count":
-                sector.limit_down_count,
-        }
-        for sector in top_limit_down_sectors
-    ]
+    limit_down_sector_items = (
+        format_limit_sector_items(
+            build_limit_sector_details(
+                database_session=db,
+                trade_date=latest_trade_date,
+                direction="down",
+                sector_limit=(
+                    LIMIT_DISTRIBUTION_SECTOR_LIMIT
+                ),
+                stock_limit=(
+                    LIMIT_DISTRIBUTION_STOCK_LIMIT_PER_SECTOR
+                ),
+            )
+        )
+    )
 
     # 组装成交额热点行业TOP9。
     # 每个行业最多返回20只非ST股票。
@@ -1657,6 +1833,29 @@ async def get_today_market_review(
                 if market_review.updated_at
                 else None
             ),
+
+            "ai_turnover_reason":
+                market_review.ai_turnover_reason,
+
+            "ai_analysis_model":
+                market_review.ai_analysis_model,
+
+            "ai_analysis_status":
+                market_review.ai_analysis_status,
+
+            "ai_analysis_generated_at": (
+                market_review
+                .ai_analysis_generated_at
+                .isoformat(
+                    sep=" ",
+                    timespec="seconds",
+                )
+                if (
+                    market_review
+                    .ai_analysis_generated_at
+                )
+                else None
+            ),
         },
 
         "limit_distribution": {
@@ -1670,6 +1869,86 @@ async def get_today_market_review(
         "top_sectors":
             sector_items,
     }
+
+## DeepSeek市场复盘分析接口
+# 触发最新交易日的 DeepSeek 市场复盘分析。
+@app.post("/api/market-review/ai-analysis")
+def run_market_review_ai_analysis(
+    scope: str = Query(
+        default="all",
+        description=(
+            "turnover、hot_limit或all"
+        ),
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    触发最新交易日的 DeepSeek 复盘分析。
+    """
+
+    if scope not in {
+        "turnover",
+        "hot_limit",
+        "all",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "scope只支持turnover、"
+                "hot_limit或all。"
+            ),
+        )
+
+    latest_trade_date = db.scalar(
+        select(
+            func.max(
+                MarketDailyReview.trade_date
+            )
+        )
+    )
+
+    if latest_trade_date is None:
+        raise HTTPException(
+            status_code=404,
+            detail="暂无市场复盘数据。",
+        )
+
+    result = {
+        "status": "ok",
+        "trade_date":
+            latest_trade_date.isoformat(),
+    }
+
+    try:
+        if scope in {
+            "turnover",
+            "all",
+        }:
+            result["turnover"] = (
+                analyze_market_turnover(
+                    database_session=db,
+                    trade_date=latest_trade_date,
+                )
+            )
+
+        if scope in {
+            "hot_limit",
+            "all",
+        }:
+            result["hot_limit"] = (
+                analyze_hot_sector_limit_reasons(
+                    database_session=db,
+                    trade_date=latest_trade_date,
+                )
+            )
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=str(error),
+        ) from error
+
+    return result
 
 ## 添加推荐等级分布接口
 @app.get("/api/stocks/recommendation-distribution")
@@ -2552,12 +2831,23 @@ def get_market_review_stocks(
         ).all()
     )
 
+    enrich_company_profiles_for_market_rows(
+        database_session=db,
+        result_rows=result_rows,
+    )
+
     stock_items = []
 
     for (
         review,
         company_stock,
     ) in result_rows:
+        company_profile = (
+            build_company_profile_payload(
+                company_stock
+            )
+        )
+
         amount_yi = (
             round(
                 float(
@@ -2580,19 +2870,15 @@ def get_market_review_stocks(
                 "industry":
                     review.industry,
 
-                "main_business": (
-                    company_stock
-                    .main_business
-                    if company_stock
-                    else None
-                ),
+                "main_business":
+                    company_profile[
+                        "main_business"
+                    ],
 
-                "main_products": (
-                    company_stock
-                    .main_products
-                    if company_stock
-                    else None
-                ),
+                "main_products":
+                    company_profile[
+                        "main_products"
+                    ],
 
                 "change_percent":
                     review.change_percent,

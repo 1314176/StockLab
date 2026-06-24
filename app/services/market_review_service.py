@@ -51,10 +51,10 @@ SHANGHAI_TIMEZONE = ZoneInfo(
 )
 
 # 热点行业数量。
-TOP_SECTOR_LIMIT = 3
+TOP_SECTOR_LIMIT = 9
 
 # 每个热点行业展示的股票数量。
-TOP_STOCK_LIMIT = 10
+TOP_STOCK_LIMIT = 20
 
 # 增加统一的非 ST 过滤条件
 def build_non_st_review_condition():

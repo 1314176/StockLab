@@ -290,6 +290,7 @@ def collect_hot_stocks(
     return hot_stocks
 
 
+# 查询单只股票的K线和成交额数据。
 def query_single_stock_kline(
     stock_code: str,
     stock_name: str,
@@ -328,6 +329,7 @@ def query_single_stock_kline(
         "low,"
         "close,"
         "volume,"
+        "amount,"
         "tradestatus"
     )
 
@@ -392,6 +394,10 @@ def query_single_stock_kline(
             row.get("volume")
         )
 
+        amount = safe_float(
+            row.get("amount")
+        )
+
         if (
             open_price is None
             or close_price is None
@@ -417,6 +423,9 @@ def query_single_stock_kline(
 
                 "volume":
                     volume or 0.0,
+
+                "amount":
+                    amount or 0.0,
             }
         )
 
@@ -456,9 +465,27 @@ def query_single_stock_kline(
             item["volume"]
             for item in recent_bars
         ],
+
+        "amounts": [
+            item["amount"]
+            for item in recent_bars
+        ],
+
+        "amounts_yi": [
+            round(
+                float(
+                    item["amount"]
+                    or 0
+                )
+                / 100_000_000,
+                2,
+            )
+            for item in recent_bars
+        ],
     }
 
 
+# 构建热点股票K线和成交额缓存载荷。
 def build_hot_stock_kline_payload(
     database_session: Session,
     trade_date: date,
@@ -486,6 +513,15 @@ def build_hot_stock_kline_payload(
 
             "days":
                 days,
+
+            "coverage_version":
+                "top9_amount_v1",
+
+            "sector_limit":
+                HOT_KLINE_SECTOR_LIMIT,
+
+            "stock_limit_per_sector":
+                HOT_KLINE_STOCK_LIMIT_PER_SECTOR,
 
             "requested_count":
                 0,
@@ -604,6 +640,15 @@ def build_hot_stock_kline_payload(
 
         "days":
             days,
+
+        "coverage_version":
+            "top9_amount_v1",
+
+        "sector_limit":
+            HOT_KLINE_SECTOR_LIMIT,
+
+        "stock_limit_per_sector":
+            HOT_KLINE_STOCK_LIMIT_PER_SECTOR,
 
         "requested_count":
             total_count,
