@@ -34,3 +34,8 @@ data/hot_stock_klines.json.bak
 
 # 本地项目启动及数据库更新命令
 /命令 - 项目启动以及数据库更新.txt
+
+# 本地及生产环境变量文件
+.env
+.env.*
+!.env.example

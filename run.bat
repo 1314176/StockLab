@@ -11,6 +11,28 @@ if not exist ".venv\Scripts\python.exe" (
 
 call .venv\Scripts\activate.bat
 
+rem 加载本地环境变量文件
+if not exist ".env.local" (
+    echo [错误] 未找到 .env.local 环境配置文件。
+    echo 请在项目根目录创建 .env.local。
+    pause
+    exit /b 1
+)
+
+for /f "usebackq eol=# tokens=1,* delims==" %%A in (".env.local") do (
+    set "%%A=%%B"
+)
+
+if not defined DEEPSEEK_API_KEY (
+    echo [错误] .env.local 中没有配置 DEEPSEEK_API_KEY。
+    pause
+    exit /b 1
+)
+
+echo DeepSeek API Key 已成功加载。
+
+python -c "import os; value=os.getenv('DEEPSEEK_API_KEY', ''); print('Python环境变量检查：', '成功' if value else '失败', '长度：', len(value))"
+
 echo.
 echo ========================================
 echo   StockLab正在启动

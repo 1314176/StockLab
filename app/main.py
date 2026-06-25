@@ -5,7 +5,7 @@
 # @Software: PyCharm
 
 # Python 标准库
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from threading import Lock
 
@@ -418,14 +418,93 @@ async def health_check():
     }
 
 
+# 查询首页实时行情和核心指标汇总。
 @app.get("/api/dashboard/summary")
-async def dashboard_summary():
+async def dashboard_summary(
+    db: Session = Depends(get_db),
+):
     """
     首页顶部行情和核心指标数据。
-
-    当前使用模拟数据，
-    后面再替换成真实股票行情。
     """
+
+    stock_pool_condition = (
+        Stock.recommendation != "待分析"
+    )
+
+    ticker_statement = (
+        select(Stock)
+        .where(
+            stock_pool_condition,
+            Stock.latest_price.is_not(None),
+            Stock.latest_price > 0,
+            Stock.change_percent.is_not(None),
+        )
+        .order_by(
+            Stock.change_percent.desc(),
+            Stock.amount.desc(),
+            Stock.code.asc(),
+        )
+        .limit(20)
+    )
+
+    top_tickers = db.scalars(
+        ticker_statement
+    ).all()
+
+    positive_cost_conditions = (
+        stock_pool_condition,
+        Stock.cost_100.is_not(None),
+        Stock.cost_100 > 0,
+    )
+
+    stock_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Stock)
+            .where(stock_pool_condition)
+        )
+        or 0
+    )
+
+    total_cost = (
+        db.scalar(
+            select(func.sum(Stock.cost_100))
+            .where(*positive_cost_conditions)
+        )
+        or 0
+    )
+
+    average_cost = (
+        db.scalar(
+            select(func.avg(Stock.cost_100))
+            .where(*positive_cost_conditions)
+        )
+        or 0
+    )
+
+    minimum_cost = (
+        db.scalar(
+            select(func.min(Stock.cost_100))
+            .where(*positive_cost_conditions)
+        )
+        or 0
+    )
+
+    recommended_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Stock)
+            .where(
+                Stock.recommendation.in_(
+                    [
+                        "强烈推荐",
+                        "推荐",
+                    ]
+                )
+            )
+        )
+        or 0
+    )
 
     return {
         "status": "ok",
@@ -434,82 +513,54 @@ async def dashboard_summary():
         ),
         "tickers": [
             {
-                "code": "000001",
-                "name": "平安银行",
-                "price": 11.58,
-                "change_percent": 1.31,
-            },
-            {
-                "code": "600519",
-                "name": "贵州茅台",
-                "price": 1468.20,
-                "change_percent": 0.82,
-            },
-            {
-                "code": "000858",
-                "name": "五粮液",
-                "price": 126.35,
-                "change_percent": -0.43,
-            },
-            {
-                "code": "600887",
-                "name": "伊利股份",
-                "price": 27.46,
-                "change_percent": 1.16,
-            },
-            {
-                "code": "300908",
-                "name": "仲景食品",
-                "price": 31.72,
-                "change_percent": -0.28,
-            },
-            {
-                "code": "601318",
-                "name": "中国平安",
-                "price": 48.91,
-                "change_percent": 0.56,
-            },
+                "code": stock.code,
+                "name": stock.name,
+                "price": stock.latest_price,
+                "change_percent":
+                    stock.change_percent,
+            }
+            for stock in top_tickers
         ],
         "metrics": [
             {
                 "key": "stock_count",
                 "label": "股票池数量",
-                "value": 55,
+                "value": stock_count,
                 "unit": "只",
-                "description": "当前监控标的",
-                "trend": 3.8,
+                "description": "已完成评分股票",
+                "trend": 0,
             },
             {
                 "key": "total_cost",
                 "label": "全部买入成本",
-                "value": 139070,
+                "value": round(total_cost),
                 "unit": "元",
                 "description": "每只股票购买100股",
-                "trend": 1.6,
+                "trend": 0,
             },
             {
                 "key": "average_cost",
                 "label": "平均入场成本",
-                "value": 2528,
+                "value": round(average_cost),
                 "unit": "元",
                 "description": "单只股票平均成本",
-                "trend": -0.5,
+                "trend": 0,
             },
             {
                 "key": "minimum_cost",
                 "label": "最低入场门槛",
-                "value": 170,
+                "value": round(minimum_cost),
                 "unit": "元",
                 "description": "最低100股成本",
-                "trend": -1.2,
+                "trend": 0,
             },
             {
                 "key": "recommended_count",
                 "label": "推荐股票",
-                "value": 40,
+                "value": recommended_count,
                 "unit": "只",
                 "description": "推荐及强烈推荐",
-                "trend": 5.3,
+                "trend": 0,
             },
         ],
     }
@@ -1385,13 +1436,20 @@ def get_market_review_history(
             history_items,
     }
 
-## 添加今日市场复盘接口
+# 查询指定日期或最新日期的市场复盘。
 @app.get("/api/market-review/today")
 async def get_today_market_review(
+    trade_date: date | None = Query(
+        default=None,
+        description=(
+            "不传时返回最新交易日，"
+            "传入YYYY-MM-DD时返回指定日期。"
+        ),
+    ),
     db: Session = Depends(get_db),
 ):
     """
-    返回数据库中最新一日的市场复盘。
+    返回数据库中指定日期或最新一日的市场复盘。
 
     包含：
     1. 两市成交额及较上一个交易日变化
@@ -1400,14 +1458,17 @@ async def get_today_market_review(
     4. 每个热点行业表现最好的10只股票
     """
 
-    # 查询数据库中最新的复盘日期。
-    latest_trade_date = db.scalar(
-        select(
-            func.max(
-                MarketDailyReview.trade_date
+    if trade_date is None:
+        # 查询数据库中最新的复盘日期。
+        latest_trade_date = db.scalar(
+            select(
+                func.max(
+                    MarketDailyReview.trade_date
+                )
             )
         )
-    )
+    else:
+        latest_trade_date = trade_date
 
     if latest_trade_date is None:
         raise HTTPException(
@@ -1430,7 +1491,7 @@ async def get_today_market_review(
     if market_review is None:
         raise HTTPException(
             status_code=404,
-            detail="未找到最新市场复盘记录。",
+            detail="未找到对应日期的市场复盘记录。",
         )
 
     # 查询成交额排名前九的热点行业。
@@ -1880,6 +1941,18 @@ def run_market_review_ai_analysis(
             "turnover、hot_limit或all"
         ),
     ),
+    force_refresh: bool = Query(
+        default=True,
+        description=(
+            "是否忽略已有AI分析并重新联网分析"
+        ),
+    ),
+    hot_limit_force_refresh: bool = Query(
+        default=False,
+        description=(
+            "是否忽略已有涨停逻辑并重新分析"
+        ),
+    ),
     db: Session = Depends(get_db),
 ):
     """
@@ -1928,6 +2001,7 @@ def run_market_review_ai_analysis(
                 analyze_market_turnover(
                     database_session=db,
                     trade_date=latest_trade_date,
+                    force_refresh=force_refresh,
                 )
             )
 
@@ -1939,6 +2013,9 @@ def run_market_review_ai_analysis(
                 analyze_hot_sector_limit_reasons(
                     database_session=db,
                     trade_date=latest_trade_date,
+                    force_refresh=(
+                        hot_limit_force_refresh
+                    ),
                 )
             )
 

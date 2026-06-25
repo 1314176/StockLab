@@ -1983,6 +1983,31 @@ footer {
     font-size: 12px;
 }
 
+.market-review-heading-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 10px;
+}
+
+.market-review-more-button {
+    flex-shrink: 0;
+    padding: 8px 13px;
+    border: 1px solid rgba(68, 221, 255, 0.28);
+    border-radius: 8px;
+    color: #cfefff;
+    background: rgba(68, 221, 255, 0.09);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.market-review-more-button:hover {
+    border-color: rgba(68, 221, 255, 0.55);
+    color: #ffffff;
+    background: rgba(68, 221, 255, 0.15);
+}
+
 .market-review-summary,
 .market-hot-sector-panel {
     border: 1px solid rgba(61, 178, 255, 0.22);
@@ -2034,11 +2059,28 @@ footer {
     white-space: pre-line;
 }
 
+.ai-analysis-risk-notice {
+    display: block;
+    margin-top: 12px;
+    color: #ff4d5f;
+    font-size: 16px;
+    font-weight: 900;
+    line-height: 1.6;
+}
+
 .market-ai-analysis-panel small {
     display: block;
     margin-top: 8px;
     color: #648197;
     font-size: 11px;
+}
+
+.market-ai-analysis-action {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 104px;
 }
 
 .market-ai-analysis-button {
@@ -2055,6 +2097,52 @@ footer {
 .market-ai-analysis-button:disabled {
     cursor: wait;
     opacity: 0.55;
+}
+
+.market-ai-analysis-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    margin-top: 12px;
+}
+
+.market-ai-analysis-progress[hidden] {
+    display: none !important;
+}
+
+.market-ai-analysis-progress-track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 5px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(68, 221, 255, 0.14);
+}
+
+.market-ai-analysis-progress-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+        90deg,
+        rgba(68, 221, 255, 0.95),
+        rgba(123, 255, 218, 0.85)
+    );
+    box-shadow: 0 0 10px rgba(68, 221, 255, 0.55);
+    transition: width 0.28s ease;
+}
+
+.market-ai-analysis-progress-value {
+    flex: 0 0 34px;
+    color: #8fefff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    text-align: right;
 }
 
 .market-turnover-link {
@@ -2300,7 +2388,12 @@ footer {
         flex-direction: column;
     }
 
+    .market-ai-analysis-action,
     .market-ai-analysis-button {
+        width: 100%;
+    }
+
+    .market-ai-analysis-progress {
         width: 100%;
     }
 
@@ -2555,8 +2648,27 @@ footer {
     min-height: 38px;
     margin: 8px 0 0;
     color: #a7bfd1;
-    font-size: 11px;
-    line-height: 1.6;
+    font-size: 12px;
+    line-height: 1.7;
+    white-space: pre-line;
+}
+
+.market-hot-stock-limit-reason-item {
+    margin-top: 12px;
+}
+
+.market-hot-stock-limit-reason-item:first-child {
+    margin-top: 0;
+}
+
+.market-hot-stock-limit-reason-item strong {
+    display: inline;
+    color: #dbeeff;
+    font-weight: 800;
+}
+
+.market-hot-stock-limit-reason-item span {
+    color: #a7bfd1;
 }
 
 .market-hot-stock-limit-tag {
@@ -2795,6 +2907,333 @@ body.is-turnover-modal-open {
 
     .market-turnover-history-chart {
         height: 390px;
+    }
+}
+
+/* =========================
+   历史市场复盘弹窗
+   ========================= */
+
+body.modal-open {
+    overflow: hidden;
+}
+
+.market-review-history-modal {
+    position: fixed;
+    z-index: 10000;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.market-review-history-modal[hidden] {
+    display: none !important;
+}
+
+.market-review-history-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(1, 8, 22, 0.82);
+    backdrop-filter: blur(8px);
+}
+
+.market-review-history-dialog {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: min(1120px, 100%);
+    max-height: calc(100vh - 48px);
+    overflow: hidden;
+    padding: 26px;
+    border: 1px solid rgba(68, 221, 255, 0.28);
+    border-radius: 20px;
+    background:
+        linear-gradient(
+            145deg,
+            rgba(8, 31, 61, 0.99),
+            rgba(4, 14, 34, 0.99)
+        );
+    box-shadow:
+        0 30px 80px rgba(0, 0, 0, 0.48),
+        0 0 50px rgba(68, 221, 255, 0.06);
+}
+
+.market-review-history-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(68, 221, 255, 0.12);
+}
+
+.market-review-history-eyebrow {
+    margin: 0;
+    color: #44ddff;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+}
+
+.market-review-history-dialog-header h2 {
+    margin: 7px 0 0;
+    color: #eef9ff;
+    font-size: 26px;
+    line-height: 1.3;
+}
+
+.market-review-history-close {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(68, 221, 255, 0.2);
+    border-radius: 10px;
+    color: #a8c6d9;
+    background: rgba(4, 17, 39, 0.68);
+    font-size: 25px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.market-review-history-close:hover {
+    border-color: rgba(68, 221, 255, 0.55);
+    color: #ffffff;
+}
+
+.market-review-history-layout {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 18px;
+    min-height: 0;
+    margin-top: 18px;
+}
+
+.market-review-history-date-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 62vh;
+    overflow-y: auto;
+    padding-right: 6px;
+}
+
+.market-review-history-date-button {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+    padding: 12px;
+    border: 1px solid rgba(68, 221, 255, 0.14);
+    border-radius: 10px;
+    color: #9fb8ca;
+    background: rgba(4, 18, 42, 0.56);
+    text-align: left;
+    cursor: pointer;
+}
+
+.market-review-history-date-button strong {
+    color: #e6f5ff;
+    font-size: 13px;
+}
+
+.market-review-history-date-button span {
+    color: #6f8ca3;
+    font-size: 11px;
+}
+
+.market-review-history-date-button:hover,
+.market-review-history-date-button.is-active {
+    border-color: rgba(68, 221, 255, 0.5);
+    background: rgba(68, 221, 255, 0.1);
+}
+
+.market-review-history-content {
+    min-width: 0;
+    max-height: 62vh;
+    overflow-y: auto;
+    padding: 18px;
+    border: 1px solid rgba(68, 221, 255, 0.12);
+    border-radius: 14px;
+    background: rgba(4, 18, 42, 0.46);
+}
+
+.market-review-history-message {
+    padding: 18px;
+    color: #6f8ca3;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.market-review-history-message.is-error {
+    color: #ff7188;
+}
+
+.market-review-history-detail[hidden],
+.market-review-history-message[hidden] {
+    display: none !important;
+}
+
+.market-review-history-detail h3 {
+    margin: 0;
+    color: #eef9ff;
+    font-size: 22px;
+    line-height: 1.35;
+}
+
+.market-review-history-summary {
+    margin: 10px 0 0;
+    color: #9fb8ca;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.market-review-history-change {
+    margin: 0 4px;
+    font-weight: 800;
+}
+
+.market-review-history-change.is-up {
+    color: #ff657c;
+}
+
+.market-review-history-change.is-down {
+    color: #39dfbf;
+}
+
+.market-review-history-stat-grid {
+    display: grid;
+    grid-template-columns:
+        repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.market-review-history-stat-grid article {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid rgba(68, 221, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(2, 13, 31, 0.45);
+}
+
+.market-review-history-stat-grid span {
+    display: block;
+    color: #6f8ca3;
+    font-size: 11px;
+}
+
+.market-review-history-stat-grid strong {
+    display: block;
+    margin-top: 7px;
+    color: #eef9ff;
+    font-size: 16px;
+}
+
+.market-review-history-ai,
+.market-review-history-sectors {
+    margin-top: 18px;
+}
+
+.market-review-history-ai h4,
+.market-review-history-sectors h4 {
+    margin: 0 0 10px;
+    color: #7ecfff;
+    font-size: 14px;
+}
+
+.market-review-history-ai p {
+    margin: 0;
+    color: #9fb8ca;
+    font-size: 13px;
+    line-height: 1.8;
+    white-space: pre-line;
+}
+
+.market-review-history-sector-list {
+    display: grid;
+    grid-template-columns:
+        repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.market-review-history-sector-item {
+    min-width: 0;
+    padding: 11px 12px;
+    border: 1px solid rgba(68, 221, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(2, 13, 31, 0.45);
+}
+
+.market-review-history-sector-item strong {
+    display: block;
+    overflow: hidden;
+    color: #e6f5ff;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.market-review-history-sector-item span {
+    display: block;
+    margin-top: 6px;
+    color: #6f8ca3;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+    .market-review-history-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .market-review-history-date-list {
+        flex-direction: row;
+        max-height: none;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 0 0 8px;
+    }
+
+    .market-review-history-date-button {
+        flex: 0 0 172px;
+    }
+
+    .market-review-history-stat-grid,
+    .market-review-history-sector-list {
+        grid-template-columns:
+            repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .market-review-heading-actions {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .market-review-history-modal {
+        align-items: flex-start;
+        padding: 12px;
+    }
+
+    .market-review-history-dialog {
+        max-height: calc(100vh - 24px);
+        padding: 18px 14px;
+        border-radius: 16px;
+    }
+
+    .market-review-history-dialog-header h2 {
+        font-size: 21px;
+    }
+
+    .market-review-history-content {
+        max-height: none;
+    }
+
+    .market-review-history-stat-grid,
+    .market-review-history-sector-list {
+        grid-template-columns: 1fr;
     }
 }
 

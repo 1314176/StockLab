@@ -28,6 +28,12 @@ let marketTurnoverHistoryChart = null;
 
 let marketTurnoverHistoryCache = null;
 
+let currentMarketReviewTradeDate = null;
+
+let marketReviewArchiveCache = null;
+
+let marketAiAnalysisProgressTimer = null;
+
 
 const marketHotStockKlineApiUrl =
     "/api/market-review/hot-stock-klines?days=20";
@@ -967,6 +973,140 @@ function createMarketStockMetric(
     return metric;
 }
 
+function normalizeHotStockLimitReasonText(
+    value
+) {
+    if (!value) {
+        return "";
+    }
+
+    return String(value)
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+function extractHotStockLimitReasonSections(
+    value
+) {
+    const text =
+        normalizeHotStockLimitReasonText(
+            value
+        );
+
+    const sectionTitles = [
+        "今日事件/消息面",
+        "行业资金/题材",
+        "个股量价/基本面"
+    ];
+
+    if (!text) {
+        return sectionTitles.map(
+            (title) => ({
+                title,
+                content:
+                    "暂无对应层面的AI分析。"
+            })
+        );
+    }
+
+    const sections = sectionTitles.map(
+        (title, index) => {
+            const nextTitle =
+                sectionTitles[index + 1];
+
+            const pattern = nextTitle
+                ? new RegExp(
+                    `${index + 1}[\\.、]?\\s*${title}[：:]?\\s*([\\s\\S]*?)(?=\\n?${index + 2}[\\.、]?\\s*${nextTitle}[：:]?)`
+                )
+                : new RegExp(
+                    `${index + 1}[\\.、]?\\s*${title}[：:]?\\s*([\\s\\S]*)`
+                );
+
+            const match =
+                text.match(pattern);
+
+            const content = match
+                ? match[1].trim()
+                : "";
+
+            return {
+                title,
+                content:
+                    content
+                    || "暂无对应层面的AI分析。"
+            };
+        }
+    );
+
+    const hasAnySection =
+        sections.some(
+            (section) =>
+                section.content
+                !== "暂无对应层面的AI分析。"
+        );
+
+    if (!hasAnySection) {
+        sections[0].content = text;
+        sections[1].content =
+            "该条旧分析未按统一格式拆分，重新生成后会补齐。";
+        sections[2].content =
+            "该条旧分析未按统一格式拆分，重新生成后会补齐。";
+    }
+
+    return sections;
+}
+
+function renderHotStockLimitReason(
+    container,
+    value
+) {
+    container.innerHTML = "";
+
+    const sections =
+        extractHotStockLimitReasonSections(
+            value
+        );
+
+    sections.forEach(
+        (section, index) => {
+            const item =
+                document.createElement(
+                    "div"
+                );
+
+            item.className =
+                "market-hot-stock-limit-reason-item";
+
+            const label =
+                document.createElement(
+                    "strong"
+                );
+
+            label.textContent =
+                `${index + 1}. ${section.title}：`;
+
+            const content =
+                document.createElement(
+                    "span"
+                );
+
+            content.textContent =
+                section.content;
+
+            item.append(
+                label,
+                content
+            );
+
+            container.appendChild(
+                item
+            );
+        }
+    );
+}
+
 
 function createMarketHotStockCard(
     stock
@@ -1228,7 +1368,7 @@ function createMarketHotStockCard(
         );
 
     limitTitleText.textContent =
-        "涨停逻辑";
+        "AI三层涨停逻辑";
 
     const limitTag =
         document.createElement(
@@ -1239,22 +1379,31 @@ function createMarketHotStockCard(
         "market-hot-stock-limit-tag";
 
     limitTag.textContent =
-        stock.is_limit_up
-            ? "今日涨停"
-            : "非涨停";
+        stock.limit_reason
+            ? "联网AI"
+            : (
+                stock.is_limit_up
+                    ? "待分析"
+                    : "非涨停"
+            );
 
     const limitReason =
         document.createElement(
-            "p"
+            "div"
         );
 
     limitReason.className =
         "market-hot-stock-limit-reason";
 
-    limitReason.textContent =
-        stock.limit_reason
-            ? stock.limit_reason
-            : "暂无涨停逻辑，后续支持补充。";
+    if (stock.limit_reason) {
+        renderHotStockLimitReason(
+            limitReason,
+            stock.limit_reason
+        );
+    } else {
+        limitReason.textContent =
+            "暂无涨停逻辑，后续支持补充。";
+    }
 
     limitTitle.append(
         limitTitleText,
@@ -3520,6 +3669,619 @@ function bindMarketTurnoverModalEvents() {
     );
 }
 
+function openMarketReviewHistoryModal() {
+    const modal =
+        document.getElementById(
+            "market-review-history-modal"
+        );
+
+    if (!modal) {
+        return;
+    }
+
+    modal.hidden = false;
+    modal.setAttribute(
+        "aria-hidden",
+        "false"
+    );
+    document.body.classList.add(
+        "modal-open"
+    );
+}
+
+function closeMarketReviewHistoryModal() {
+    const modal =
+        document.getElementById(
+            "market-review-history-modal"
+        );
+
+    if (!modal) {
+        return;
+    }
+
+    modal.hidden = true;
+    modal.setAttribute(
+        "aria-hidden",
+        "true"
+    );
+    document.body.classList.remove(
+        "modal-open"
+    );
+}
+
+function renderMarketReviewHistoryMessage(
+    message,
+    isError = false
+) {
+    const loadingElement =
+        document.getElementById(
+            "market-review-history-loading"
+        );
+
+    const detailElement =
+        document.getElementById(
+            "market-review-history-detail"
+        );
+
+    if (detailElement) {
+        detailElement.hidden = true;
+    }
+
+    if (loadingElement) {
+        loadingElement.hidden = false;
+        loadingElement.textContent = message;
+        loadingElement.classList.toggle(
+            "is-error",
+            isError
+        );
+    }
+}
+
+function renderMarketReviewHistoryDateList(
+    items
+) {
+    const listElement =
+        document.getElementById(
+            "market-review-history-date-list"
+        );
+
+    if (!listElement) {
+        return [];
+    }
+
+    const historyItems = items
+        .slice()
+        .reverse()
+        .filter((item) =>
+            item.trade_date
+            !== currentMarketReviewTradeDate
+        );
+
+    const displayItems = historyItems.length
+        ? historyItems
+        : items.slice().reverse();
+
+    if (!displayItems.length) {
+        listElement.innerHTML = `
+            <div class="market-review-history-message">
+                暂无历史复盘日期
+            </div>
+        `;
+
+        return [];
+    }
+
+    listElement.innerHTML = "";
+
+    displayItems.forEach((item) => {
+        const button =
+            document.createElement(
+                "button"
+            );
+
+        button.className =
+            "market-review-history-date-button";
+        button.type = "button";
+        button.dataset.tradeDate =
+            item.trade_date;
+
+        const dateText =
+            document.createElement(
+                "strong"
+            );
+
+        dateText.textContent =
+            item.trade_date;
+
+        const metaText =
+            document.createElement(
+                "span"
+            );
+
+        metaText.textContent =
+            `成交额 ${formatReviewNumber(
+                item.total_turnover_yi
+            )} 亿元`;
+
+        button.append(
+            dateText,
+            metaText
+        );
+
+        button.addEventListener(
+            "click",
+            () => {
+                loadMarketReviewHistoryDetail(
+                    item.trade_date,
+                    button
+                );
+            }
+        );
+
+        listElement.appendChild(
+            button
+        );
+    });
+
+    return Array.from(
+        listElement.querySelectorAll(
+            ".market-review-history-date-button"
+        )
+    );
+}
+
+function setMarketReviewHistoryText(
+    elementId,
+    value
+) {
+    const element =
+        document.getElementById(
+            elementId
+        );
+
+    if (element) {
+        element.textContent = value;
+    }
+}
+
+function renderAiAnalysisWithRiskNotice(
+    elementId,
+    analysisText
+) {
+    const element =
+        document.getElementById(
+            elementId
+        );
+
+    if (!element) {
+        return;
+    }
+
+    element.innerHTML = "";
+
+    const contentElement =
+        document.createElement(
+            "span"
+        );
+
+    contentElement.textContent =
+        analysisText;
+
+    const noticeElement =
+        document.createElement(
+            "strong"
+        );
+
+    noticeElement.className =
+        "ai-analysis-risk-notice";
+
+    noticeElement.textContent =
+        "AI分析内容仅供参考！股市有风险，投资需谨慎！";
+
+    element.append(
+        contentElement,
+        document.createElement(
+            "br"
+        ),
+        noticeElement
+    );
+}
+
+function renderMarketReviewHistoryChangeSummary(
+    summary
+) {
+    const summaryElement =
+        document.getElementById(
+            "market-review-history-summary"
+        );
+
+    if (!summaryElement) {
+        return;
+    }
+
+    summaryElement.innerHTML = "";
+
+    if (
+        summary.turnover_change_yi === null
+        || summary.turnover_change_percent === null
+    ) {
+        summaryElement.textContent =
+            "暂无上一交易日对比";
+
+        return;
+    }
+
+    const changeValue = Number(
+        summary.turnover_change_yi
+    );
+
+    const changePercent = Number(
+        summary.turnover_change_percent
+    );
+
+    if (
+        !Number.isFinite(
+            changeValue
+        )
+        || !Number.isFinite(
+            changePercent
+        )
+    ) {
+        summaryElement.textContent =
+            "暂无上一交易日对比";
+
+        return;
+    }
+
+    const isIncrease =
+        changeValue >= 0;
+
+    const changeClass = isIncrease
+        ? "is-up"
+        : "is-down";
+
+    const amountElement =
+        document.createElement(
+            "strong"
+        );
+
+    amountElement.className =
+        `market-review-history-change ${changeClass}`;
+
+    amountElement.textContent =
+        `${isIncrease ? "增加" : "减少"} ${formatReviewNumber(
+            Math.abs(
+                changeValue
+            )
+        )} 亿元`;
+
+    const percentElement =
+        document.createElement(
+            "strong"
+        );
+
+    percentElement.className =
+        `market-review-history-change ${changeClass}`;
+
+    percentElement.textContent =
+        `${isIncrease ? "+" : "-"}${formatReviewNumber(
+            Math.abs(
+                changePercent
+            )
+        )}%`;
+
+    summaryElement.append(
+        "较上一交易日",
+        amountElement,
+        "，",
+        percentElement
+    );
+}
+
+function renderMarketReviewHistoryDetail(
+    data
+) {
+    const loadingElement =
+        document.getElementById(
+            "market-review-history-loading"
+        );
+
+    const detailElement =
+        document.getElementById(
+            "market-review-history-detail"
+        );
+
+    const summary = data.market_summary;
+
+    if (loadingElement) {
+        loadingElement.hidden = true;
+    }
+
+    if (detailElement) {
+        detailElement.hidden = false;
+    }
+
+    setMarketReviewHistoryText(
+        "market-review-history-detail-title",
+        `${data.trade_date} 市场复盘`
+    );
+
+    renderMarketReviewHistoryChangeSummary(
+        summary
+    );
+
+    setMarketReviewHistoryText(
+        "history-total-turnover",
+        `${formatReviewNumber(
+            summary.total_turnover_yi
+        )} 亿元`
+    );
+
+    setMarketReviewHistoryText(
+        "history-limit-up",
+        `${summary.limit_up_count} 只`
+    );
+
+    setMarketReviewHistoryText(
+        "history-second-board",
+        `${summary.second_board_count} 只`
+    );
+
+    setMarketReviewHistoryText(
+        "history-high-board",
+        `${summary.high_board_count} 只`
+    );
+
+    setMarketReviewHistoryText(
+        "history-limit-down",
+        `${summary.limit_down_count} 只`
+    );
+
+    renderAiAnalysisWithRiskNotice(
+        "market-review-history-ai-text",
+        summary.ai_turnover_reason
+            ? summary.ai_turnover_reason
+            : "该日暂未生成AI成交额分析。"
+    );
+
+    const sectorList =
+        document.getElementById(
+            "market-review-history-sector-list"
+        );
+
+    if (!sectorList) {
+        return;
+    }
+
+    sectorList.innerHTML = "";
+
+    data.top_sectors
+        .slice(0, 9)
+        .forEach((sector) => {
+            const item =
+                document.createElement(
+                    "article"
+                );
+
+            item.className =
+                "market-review-history-sector-item";
+
+            const title =
+                document.createElement(
+                    "strong"
+                );
+
+            title.textContent =
+                `${sector.rank}. ${sector.industry_display}`;
+
+            const meta =
+                document.createElement(
+                    "span"
+                );
+
+            meta.textContent =
+                `成交额 ${formatReviewNumber(
+                    sector.turnover_yi
+                )} 亿元 · 涨停 ${
+                    sector.limit_up_count
+                } 只`;
+
+            item.append(
+                title,
+                meta
+            );
+
+            sectorList.appendChild(
+                item
+            );
+        });
+}
+
+async function loadMarketReviewHistoryDetail(
+    tradeDate,
+    activeButton
+) {
+    const dateButtons =
+        document.querySelectorAll(
+            ".market-review-history-date-button"
+        );
+
+    dateButtons.forEach((button) => {
+        button.classList.toggle(
+            "is-active",
+            button === activeButton
+        );
+    });
+
+    renderMarketReviewHistoryMessage(
+        "正在加载该日复盘内容……"
+    );
+
+    try {
+        const queryParams =
+            new URLSearchParams();
+
+        queryParams.set(
+            "trade_date",
+            tradeDate
+        );
+
+        const response = await fetch(
+            `${marketReviewApiUrl}?${queryParams.toString()}`,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `历史复盘详情接口失败：HTTP ${response.status}`
+            );
+        }
+
+        const data =
+            await response.json();
+
+        if (
+            data.status !== "ok"
+            || !data.market_summary
+        ) {
+            throw new Error(
+                "历史复盘详情接口返回格式不正确"
+            );
+        }
+
+        renderMarketReviewHistoryDetail(
+            data
+        );
+    } catch (error) {
+        console.error(
+            "Market review history detail error:",
+            error
+        );
+
+        renderMarketReviewHistoryMessage(
+            error.message
+            || "历史复盘内容加载失败",
+            true
+        );
+    }
+}
+
+async function loadMarketReviewHistoryArchive() {
+    renderMarketReviewHistoryMessage(
+        "正在加载历史复盘日期……"
+    );
+
+    try {
+        let data = marketReviewArchiveCache;
+
+        if (!data) {
+            const response = await fetch(
+                marketReviewHistoryApiUrl,
+                {
+                    cache: "no-store"
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error(
+                    `历史复盘接口失败：HTTP ${response.status}`
+                );
+            }
+
+            data = await response.json();
+
+            if (
+                data.status !== "ok"
+                || !Array.isArray(data.items)
+            ) {
+                throw new Error(
+                    "历史复盘接口返回格式不正确"
+                );
+            }
+
+            marketReviewArchiveCache = data;
+        }
+
+        const buttons =
+            renderMarketReviewHistoryDateList(
+                data.items
+            );
+
+        if (buttons.length) {
+            buttons[0].click();
+        } else {
+            renderMarketReviewHistoryMessage(
+                "暂无可回顾的历史复盘",
+                true
+            );
+        }
+    } catch (error) {
+        console.error(
+            "Market review history archive error:",
+            error
+        );
+
+        renderMarketReviewHistoryMessage(
+            error.message
+            || "历史复盘加载失败",
+            true
+        );
+    }
+}
+
+function bindMarketReviewHistoryModalEvents() {
+    const moreButton =
+        document.getElementById(
+            "market-review-more-button"
+        );
+
+    const closeButton =
+        document.getElementById(
+            "market-review-history-close"
+        );
+
+    const backdrop =
+        document.querySelector(
+            "[data-market-review-history-close]"
+        );
+
+    if (moreButton) {
+        moreButton.addEventListener(
+            "click",
+            async () => {
+                openMarketReviewHistoryModal();
+
+                await loadMarketReviewHistoryArchive();
+            }
+        );
+    }
+
+    if (closeButton) {
+        closeButton.addEventListener(
+            "click",
+            closeMarketReviewHistoryModal
+        );
+    }
+
+    if (backdrop) {
+        backdrop.addEventListener(
+            "click",
+            closeMarketReviewHistoryModal
+        );
+    }
+
+    document.addEventListener(
+        "keydown",
+        (event) => {
+            if (event.key === "Escape") {
+                closeMarketReviewHistoryModal();
+            }
+        }
+    );
+}
+
 // 绑定股票明细弹窗关闭事件
 function bindMarketStockModalCloseEvents() {
     const closeButton =
@@ -3928,8 +4690,10 @@ function renderMarketAiAnalysis(
         return;
     }
 
-    textElement.textContent =
-        analysis;
+    renderAiAnalysisWithRiskNotice(
+        "market-ai-analysis-text",
+        analysis
+    );
 
     if (metaElement) {
         const model =
@@ -3943,6 +4707,122 @@ function renderMarketAiAnalysis(
         metaElement.textContent =
             `${model} · ${generatedAt}`;
     }
+}
+
+function setMarketAiAnalysisProgress(
+    percent
+) {
+    const progressBar =
+        document.getElementById(
+            "market-ai-analysis-progress-bar"
+        );
+
+    const progressValue =
+        document.getElementById(
+            "market-ai-analysis-progress-value"
+        );
+
+    const safePercent = Math.max(
+        0,
+        Math.min(
+            100,
+            Math.round(
+                percent
+            )
+        )
+    );
+
+    if (progressBar) {
+        progressBar.style.width =
+            `${safePercent}%`;
+    }
+
+    if (progressValue) {
+        progressValue.textContent =
+            `${safePercent}%`;
+    }
+}
+
+function startMarketAiAnalysisProgress() {
+    const progressElement =
+        document.getElementById(
+            "market-ai-analysis-progress"
+        );
+
+    if (!progressElement) {
+        return;
+    }
+
+    if (marketAiAnalysisProgressTimer) {
+        clearInterval(
+            marketAiAnalysisProgressTimer
+        );
+    }
+
+    progressElement.hidden = false;
+    progressElement.setAttribute(
+        "aria-hidden",
+        "false"
+    );
+    setMarketAiAnalysisProgress(
+        8
+    );
+
+    let currentPercent = 8;
+
+    marketAiAnalysisProgressTimer = setInterval(
+        () => {
+            const increment =
+                currentPercent < 55
+                    ? 7
+                    : 3;
+
+            currentPercent = Math.min(
+                currentPercent + increment,
+                92
+            );
+
+            setMarketAiAnalysisProgress(
+                currentPercent
+            );
+        },
+        700
+    );
+}
+
+function finishMarketAiAnalysisProgress() {
+    const progressElement =
+        document.getElementById(
+            "market-ai-analysis-progress"
+        );
+
+    if (marketAiAnalysisProgressTimer) {
+        clearInterval(
+            marketAiAnalysisProgressTimer
+        );
+        marketAiAnalysisProgressTimer = null;
+    }
+
+    setMarketAiAnalysisProgress(
+        100
+    );
+
+    window.setTimeout(
+        () => {
+            if (progressElement) {
+                progressElement.hidden = true;
+                progressElement.setAttribute(
+                    "aria-hidden",
+                    "true"
+                );
+            }
+
+            setMarketAiAnalysisProgress(
+                0
+            );
+        },
+        350
+    );
 }
 
 async function runMarketAiAnalysis() {
@@ -3968,14 +4848,16 @@ async function runMarketAiAnalysis() {
             "分析中";
     }
 
+    startMarketAiAnalysisProgress();
+
     if (textElement) {
         textElement.textContent =
-            "正在调用DeepSeek生成分析……";
+            "正在联网搜索相关消息并调用DeepSeek分析……";
     }
 
     try {
         const response = await fetch(
-            `${marketReviewAiAnalysisApiUrl}?scope=all`,
+            `${marketReviewAiAnalysisApiUrl}?scope=all&force_refresh=true&hot_limit_force_refresh=false`,
             {
                 method: "POST",
                 cache: "no-store"
@@ -4047,6 +4929,8 @@ async function runMarketAiAnalysis() {
             button.textContent =
                 "生成AI分析";
         }
+
+        finishMarketAiAnalysisProgress();
     }
 }
 
@@ -4055,6 +4939,9 @@ function renderMarketReview(
 ) {
     const summary =
         data.market_summary;
+
+    currentMarketReviewTradeDate =
+        data.trade_date;
 
     setReviewText(
         "market-review-date",
@@ -4781,6 +5668,8 @@ loadStockIndustries();
 
 // 调用事件绑定函数
 bindMarketTurnoverModalEvents();
+
+bindMarketReviewHistoryModalEvents();
 
 bindMarketStockModalCloseEvents();
 

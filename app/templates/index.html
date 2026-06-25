@@ -7,12 +7,12 @@
 
     <title>{{ page_title }} - {{ system_name }}</title>
 
-    <link rel="stylesheet" href="/static/css/style.css?v=0.6.9">
+    <link rel="stylesheet" href="/static/css/style.css?v=0.7.5">
 
     <!-- Apache ECharts -->
     <script defer src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
     <script defer src="/static/js/charts.js?v=0.5.4"></script>
-    <script defer src="/static/js/app.js?v=0.8.2"></script>
+    <script defer src="/static/js/app.js?v=0.9.4"></script>
 
 
 
@@ -98,12 +98,23 @@
                     </p>
                 </div>
 
-                <span
-                    id="market-review-date"
-                    class="market-review-date"
-                >
-                    正在读取复盘日期
-                </span>
+                <div class="market-review-heading-actions">
+                    <span
+                        id="market-review-date"
+                        class="market-review-date"
+                    >
+                        正在读取复盘日期
+                    </span>
+
+                    <button
+                        id="market-review-more-button"
+                        class="market-review-more-button"
+                        type="button"
+                        aria-controls="market-review-history-modal"
+                    >
+                        更多
+                    </button>
+                </div>
             </div>
 
             <div class="market-review-summary">
@@ -133,7 +144,7 @@
                 <div class="market-ai-analysis-panel">
                     <div>
                         <strong>
-                            DeepSeek 成交额分析
+                            DeepSeek 联网AI分析
                         </strong>
 
                         <p id="market-ai-analysis-text">
@@ -145,13 +156,36 @@
                         </small>
                     </div>
 
-                    <button
-                        id="market-ai-analysis-button"
-                        class="market-ai-analysis-button"
-                        type="button"
-                    >
-                        生成AI分析
-                    </button>
+                    <div class="market-ai-analysis-action">
+                        <button
+                            id="market-ai-analysis-button"
+                            class="market-ai-analysis-button"
+                            type="button"
+                        >
+                            生成AI分析
+                        </button>
+
+                        <div
+                            id="market-ai-analysis-progress"
+                            class="market-ai-analysis-progress"
+                            aria-hidden="true"
+                            hidden
+                        >
+                            <span class="market-ai-analysis-progress-track">
+                                <span
+                                    id="market-ai-analysis-progress-bar"
+                                    class="market-ai-analysis-progress-bar"
+                                ></span>
+                            </span>
+
+                            <span
+                                id="market-ai-analysis-progress-value"
+                                class="market-ai-analysis-progress-value"
+                            >
+                                0%
+                            </span>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="market-board-stat-grid">
@@ -1030,6 +1064,138 @@
             id="market-turnover-history-chart"
             class="market-turnover-history-chart"
         ></div>
+    </section>
+</div>
+
+<!-- 历史市场复盘弹窗 -->
+<div
+    id="market-review-history-modal"
+    class="market-review-history-modal"
+    aria-hidden="true"
+    hidden
+>
+    <div
+        class="market-review-history-modal-backdrop"
+        data-market-review-history-close
+    ></div>
+
+    <section
+        class="market-review-history-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="market-review-history-title"
+    >
+        <header class="market-review-history-dialog-header">
+            <div>
+                <p class="market-review-history-eyebrow">
+                    MARKET REVIEW ARCHIVE
+                </p>
+
+                <h2 id="market-review-history-title">
+                    历史市场复盘
+                </h2>
+            </div>
+
+            <button
+                id="market-review-history-close"
+                class="market-review-history-close"
+                type="button"
+                aria-label="关闭历史复盘弹窗"
+            >
+                ×
+            </button>
+        </header>
+
+        <div class="market-review-history-layout">
+            <aside
+                id="market-review-history-date-list"
+                class="market-review-history-date-list"
+            >
+                <div class="market-review-history-message">
+                    正在加载历史日期……
+                </div>
+            </aside>
+
+            <article class="market-review-history-content">
+                <div
+                    id="market-review-history-loading"
+                    class="market-review-history-message"
+                >
+                    请选择一个复盘日期
+                </div>
+
+                <div
+                    id="market-review-history-detail"
+                    class="market-review-history-detail"
+                    hidden
+                >
+                    <h3 id="market-review-history-detail-title">
+                        --
+                    </h3>
+
+                    <p
+                        id="market-review-history-summary"
+                        class="market-review-history-summary"
+                    >
+                        --
+                    </p>
+
+                    <div class="market-review-history-stat-grid">
+                        <article>
+                            <span>两市成交额</span>
+                            <strong id="history-total-turnover">
+                                --
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>涨停</span>
+                            <strong id="history-limit-up">
+                                --
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>二连板</span>
+                            <strong id="history-second-board">
+                                --
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>三连板及以上</span>
+                            <strong id="history-high-board">
+                                --
+                            </strong>
+                        </article>
+
+                        <article>
+                            <span>跌停</span>
+                            <strong id="history-limit-down">
+                                --
+                            </strong>
+                        </article>
+                    </div>
+
+                    <section class="market-review-history-ai">
+                        <h4>AI成交额分析</h4>
+
+                        <p id="market-review-history-ai-text">
+                            --
+                        </p>
+                    </section>
+
+                    <section class="market-review-history-sectors">
+                        <h4>热点行业</h4>
+
+                        <div
+                            id="market-review-history-sector-list"
+                            class="market-review-history-sector-list"
+                        ></div>
+                    </section>
+                </div>
+            </article>
+        </div>
     </section>
 </div>
 
