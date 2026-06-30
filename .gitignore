@@ -26,6 +26,7 @@ data/historical_market_failures.json
 data/*_daily.csv
 data/.daily_update.lock
 data/hot_stock_klines.json.bak
+data/eastmoney_full_update_checkpoint.json
 
 # 环境变量和本地密钥
 .env

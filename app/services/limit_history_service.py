@@ -6,14 +6,12 @@
 
 
 # Python 标准库
-import time
 from collections import Counter
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 # 第三方库
-import baostock as bs
 from sqlalchemy import (
     func,
     select,
@@ -24,6 +22,7 @@ from app.database import SessionLocal
 from app.models import (
     MarketDailyReview,
     SectorDailyReview,
+    StockDailyBar,
     StockDailyReview,
 )
 
@@ -36,50 +35,6 @@ TEST_TRADE_DATE = "2026-06-22"
 # 向前查询45个自然日，
 # 通常足够覆盖最近10至20个交易日。
 HISTORY_CALENDAR_DAYS = 45
-
-# 单只股票历史K线最大查询次数。
-BAOSTOCK_QUERY_ATTEMPTS = 3
-
-# 查询失败后等待多久再重试。
-BAOSTOCK_RETRY_WAIT_SECONDS = 2.0
-
-# 每只股票查询后的短暂间隔，避免请求过快。
-BAOSTOCK_REQUEST_INTERVAL_SECONDS = 0.15
-
-# 连续查询多少只股票后主动重新登录一次。
-BAOSTOCK_RECONNECT_EVERY = 30
-
-
-def convert_to_baostock_code(
-    stock_code: str,
-) -> str:
-    """
-    将6位股票代码转换为BaoStock格式。
-
-    600000 -> sh.600000
-    688496 -> sh.688496
-    000001 -> sz.000001
-    300001 -> sz.300001
-    """
-
-    clean_code = str(
-        stock_code
-    ).strip().zfill(6)
-
-    if clean_code.startswith(
-        (
-            "600",
-            "601",
-            "603",
-            "605",
-            "688",
-            "689",
-        )
-    ):
-        return f"sh.{clean_code}"
-
-    return f"sz.{clean_code}"
-
 
 def to_decimal(
     value: Any,
@@ -242,13 +197,13 @@ def analyze_history_row(
     }
 
 
+# 从东方财富历史日线表读取指定股票的近期记录。
 def _query_stock_history_once(
     stock_code: str,
     trade_date: str,
 ) -> list[dict[str, Any]]:
     """
-    在已经登录BaoStock的情况下，
-    查询并分析指定股票的历史日K。
+    从本地东方财富历史日线中读取记录。
     """
 
     end_date = date.fromisoformat(
@@ -262,155 +217,63 @@ def _query_stock_history_once(
         )
     )
 
-    baostock_code = (
-        convert_to_baostock_code(
-            stock_code
+    database_session = SessionLocal()
+
+    try:
+        bars = list(
+            database_session.scalars(
+                select(StockDailyBar)
+                .where(
+                    StockDailyBar.code
+                    == stock_code,
+                    StockDailyBar.trade_date
+                    >= start_date,
+                    StockDailyBar.trade_date
+                    <= end_date,
+                    StockDailyBar.trade_status
+                    == 1,
+                )
+                .order_by(
+                    StockDailyBar
+                    .trade_date
+                    .asc()
+                )
+            ).all()
         )
-    )
+    finally:
+        database_session.close()
 
-    fields = (
-        "date,"
-        "code,"
-        "close,"
-        "preclose,"
-        "tradestatus,"
-        "pctChg,"
-        "isST"
-    )
-
-    query_result = (
-        bs.query_history_k_data_plus(
-            baostock_code,
-            fields,
-            start_date=(
-                start_date.isoformat()
-            ),
-            end_date=(
-                end_date.isoformat()
-            ),
-            frequency="d",
-            adjustflag="3",
-        )
-    )
-
-    if query_result.error_code != "0":
-        raise RuntimeError(
-            f"{stock_code}历史K线查询失败："
-            f"{query_result.error_msg}"
-        )
-
-    analyzed_rows: list[
-        dict[str, Any]
-    ] = []
-
-    while query_result.next():
-        raw_row = dict(
-            zip(
-                query_result.fields,
-                query_result.get_row_data(),
-            )
-        )
-
-        analyzed_row = analyze_history_row(
-            row=raw_row,
-            stock_code=stock_code,
-        )
-
-        if analyzed_row is None:
-            continue
-
-        analyzed_rows.append(
-            analyzed_row
-        )
+    analyzed_rows = [
+        {
+            "date":
+                bar.trade_date.isoformat(),
+            "is_limit_up":
+                bool(bar.is_limit_up),
+        }
+        for bar in bars
+    ]
 
     analyzed_rows.sort(
         key=lambda item: item["date"]
     )
     return analyzed_rows
 
-# 增加 BaoStock 重连函数
-def reconnect_baostock(
-        reason: str,
-) -> None:
-    """
-    重新建立BaoStock连接。
-    """
-
-    print(
-        "正在重新连接BaoStock：",
-        reason,
-    )
-
-    try:
-        bs.logout()
-    except Exception:
-        pass
-
-    time.sleep(
-        BAOSTOCK_RETRY_WAIT_SECONDS
-    )
-
-    login_result = bs.login()
-
-    if login_result.error_code != "0":
-        raise RuntimeError(
-            "BaoStock重新登录失败："
-            f"{login_result.error_msg}"
-        )
-
-    print("BaoStock重新连接成功。")
-
-
-
-
-## 增加带重试的查询函数
+# 从本地东方财富日线读取指定股票历史。
 def query_stock_history(
     stock_code: str,
     trade_date: str,
 ) -> list[dict[str, Any]]:
     """
-    带自动重试和重连的历史K线查询。
+    从本地东方财富日线读取历史K线。
     """
 
-    last_error: Exception | None = None
-
-    for attempt in range(
-        1,
-        BAOSTOCK_QUERY_ATTEMPTS + 1,
-    ):
-        try:
-            return _query_stock_history_once(
-                stock_code=stock_code,
-                trade_date=trade_date,
-            )
-
-        except Exception as error:
-            last_error = error
-
-            print(
-                f"{stock_code}历史K线查询失败，"
-                f"第{attempt}/"
-                f"{BAOSTOCK_QUERY_ATTEMPTS}次："
-                f"{error}"
-            )
-
-            if attempt >= BAOSTOCK_QUERY_ATTEMPTS:
-                break
-
-            reconnect_baostock(
-                reason=(
-                    f"{stock_code}查询异常，"
-                    f"准备第{attempt + 1}次请求"
-                )
-            )
-
-    raise RuntimeError(
-        f"{stock_code}历史K线连续"
-        f"{BAOSTOCK_QUERY_ATTEMPTS}次查询失败："
-        f"{last_error}"
+    return _query_stock_history_once(
+        stock_code=stock_code,
+        trade_date=trade_date,
     )
 
 
+# 使用本地东方财富日线计算近十日涨停和连板统计。
 def calculate_limit_statistics(
     history_rows: list[
         dict[str, Any]
@@ -424,12 +287,12 @@ def calculate_limit_statistics(
     1. 近10个交易日涨停次数；
     2. 当前连续涨停天数。
 
-    BaoStock只负责提供目标日期之前的历史数据；
+    本地东方财富日线提供目标日期之前的历史数据；
     今日是否涨停使用StockDailyReview中的复盘结果。
     """
 
     # 只保留目标交易日之前的数据。
-    # 如果BaoStock已经包含当日日K，也不会重复计算。
+    # 如果本地日线已包含当日日K，也不会重复计算。
     previous_rows = [
         row
         for row in history_rows
@@ -475,6 +338,7 @@ def calculate_limit_statistics(
             current_streak,
     }
 
+# 使用本地东方财富日线更新涨停历史统计。
 def sync_limit_history_to_database() -> dict[str, Any]:
     """
     批量处理当天的涨停候选股票。
@@ -488,20 +352,6 @@ def sync_limit_history_to_database() -> dict[str, Any]:
     """
 
     database_session = SessionLocal()
-
-    print("正在登录BaoStock……")
-
-    login_result = bs.login()
-
-    if login_result.error_code != "0":
-        database_session.close()
-
-        raise RuntimeError(
-            "BaoStock登录失败："
-            f"{login_result.error_msg}"
-        )
-
-    print("BaoStock登录成功。")
 
     try:
         latest_trade_date = (
@@ -605,8 +455,7 @@ def sync_limit_history_to_database() -> dict[str, Any]:
         # 真正无法处理的股票数量。
         skipped_count = 0
 
-        # BaoStock只更新到上一交易日，
-        # 但仍可以正常参与计算的股票数量。
+        # 本地历史日线滞后但仍可参与计算的股票数量。
         history_lag_count = 0
 
         # 已完成历史统计的股票代码。
@@ -616,23 +465,6 @@ def sync_limit_history_to_database() -> dict[str, Any]:
             candidate_stocks,
             start=1,
         ):
-
-            # 长时间连续查询可能被服务器主动断开。
-            # 每处理30只股票主动重新建立一次连接。
-            if (
-                index > 1
-                and (
-                    index - 1
-                )
-                % BAOSTOCK_RECONNECT_EVERY
-                == 0
-            ):
-                reconnect_baostock(
-                    reason=(
-                        "已连续处理"
-                        f"{index - 1}只股票"
-                    )
-                )
 
             try:
                 history_rows = (
@@ -652,10 +484,6 @@ def sync_limit_history_to_database() -> dict[str, Any]:
                 )
 
                 continue
-
-            time.sleep(
-                BAOSTOCK_REQUEST_INTERVAL_SECONDS
-            )
 
             if not history_rows:
                 skipped_count += 1
@@ -678,7 +506,7 @@ def sync_limit_history_to_database() -> dict[str, Any]:
                 history_lag_count += 1
 
                 print(
-                    "BaoStock当日日K尚未更新，"
+                    "东方财富本地日线尚未更新，"
                     "改用今日复盘结果计算："
                     f"{stock.code} {stock.name}，"
                     f"目标日期={trade_date_text}，"
@@ -686,7 +514,7 @@ def sync_limit_history_to_database() -> dict[str, Any]:
                     f"{latest_history['date']}"
                 )
 
-            # BaoStock只负责提供此前交易日历史。
+            # 本地东方财富日线负责提供此前交易日历史。
             # 今日是否涨停使用数据库中的当日复盘结果。
             exact_is_limit_up = bool(
                 stock.is_limit_up
@@ -895,10 +723,6 @@ def sync_limit_history_to_database() -> dict[str, Any]:
         raise
 
     finally:
-        bs.logout()
-
-        print("BaoStock已安全退出。")
-
         database_session.close()
 
 if __name__ == "__main__":
@@ -925,7 +749,7 @@ if __name__ == "__main__":
     )
 
     print(
-        "BaoStock当日日K滞后数量：",
+        "东方财富日线滞后数量：",
         result["history_lag_count"],
     )
 

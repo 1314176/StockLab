@@ -4,305 +4,638 @@
 # @File: industry_sync_service.py
 # @Software: PyCharm
 
+import math
+import time
 from typing import Any
 
-import baostock as bs
+import requests
 from sqlalchemy import bindparam, select
 
 from app.database import SessionLocal
 from app.models import Stock
+from app.services.industry_review_rebuild_service import (
+    rebuild_industry_reviews,
+)
 
 
-def normalize_baostock_code(
-    value: Any,
-) -> str:
-    """
-    将 BaoStock 股票代码转换为6位代码。
+EASTMONEY_MARKETS = (
+    {
+        "exchange": "SH",
+        "name": "沪市",
+        "filter": "m:1 t:2,m:1 t:23",
+    },
+    {
+        "exchange": "SZ",
+        "name": "深市",
+        "filter": "m:0 t:6,m:0 t:80",
+    },
+)
+EASTMONEY_PAGE_SIZE = 100
+EASTMONEY_REQUEST_INTERVAL_SECONDS = 1.5
+EASTMONEY_REQUEST_TIMEOUT_SECONDS = 20
+EASTMONEY_URL = (
+    "https://82.push2.eastmoney.com/"
+    "api/qt/clist/get"
+)
 
-    示例：
-    sh.600000 -> 600000
-    sz.000001 -> 000001
-    """
+
+# 将东方财富股票代码整理为6位数字字符串。
+def normalize_eastmoney_code(value: Any) -> str:
+    """将东方财富股票代码整理为6位数字字符串。"""
 
     if value is None:
         return ""
 
-    raw_code = str(value).strip().lower()
+    stock_code = str(value).strip()
 
-    if raw_code.startswith("sh."):
-        return raw_code[3:].zfill(6)
+    if not stock_code.isdigit():
+        return ""
 
-    if raw_code.startswith("sz."):
-        return raw_code[3:].zfill(6)
-
-    # 北交所、指数和未知格式暂时跳过。
-    return ""
+    return stock_code.zfill(6)
 
 
-def fetch_stock_industries() -> list[dict[str, str]]:
-    """
-    从 BaoStock 获取沪深股票行业分类。
+# 将东方财富数值字段安全转换为浮点数。
+def normalize_eastmoney_number(
+    value: Any,
+) -> float | None:
+    """将东方财富数值字段安全转换为浮点数。"""
 
-    当前只获取并整理数据，
-    暂时不写入 SQLite。
-    """
-
-    print("正在登录 BaoStock……")
-
-    login_result = bs.login()
-
-    if login_result.error_code != "0":
-        raise RuntimeError(
-            "BaoStock 登录失败："
-            f"{login_result.error_msg}"
-        )
-
-    print("BaoStock 登录成功。")
+    if value in {
+        None,
+        "",
+        "-",
+        "--",
+    }:
+        return None
 
     try:
-        query_result = (
-            bs.query_stock_industry()
+        return float(value)
+    except (
+        TypeError,
+        ValueError,
+    ):
+        return None
+
+
+# 请求一页东方财富股票行业数据并校验响应。
+def request_eastmoney_page(
+    session: requests.Session,
+    params: dict[str, str],
+    request_name: str,
+) -> dict[str, Any]:
+    """请求一页东方财富股票行业数据并校验响应。"""
+
+    for attempt in range(1, 3):
+        try:
+            response = session.get(
+                EASTMONEY_URL,
+                params=params,
+                timeout=(
+                    EASTMONEY_REQUEST_TIMEOUT_SECONDS
+                ),
+            )
+
+            if response.status_code in {
+                403,
+                429,
+            }:
+                raise RuntimeError(
+                    "东方财富接口触发访问限制，"
+                    f"HTTP {response.status_code}，"
+                    "本次同步已停止。"
+                )
+
+            response.raise_for_status()
+            payload = response.json()
+            response_data = payload.get("data")
+
+            if not isinstance(
+                response_data,
+                dict,
+            ):
+                raise ValueError(
+                    f"{request_name}未返回有效数据。"
+                )
+
+            return response_data
+
+        except RuntimeError:
+            raise
+
+        except (
+            requests.RequestException,
+            ValueError,
+        ) as error:
+            if attempt >= 2:
+                raise RuntimeError(
+                    f"{request_name}失败：{error}"
+                ) from error
+
+            time.sleep(
+                EASTMONEY_REQUEST_INTERVAL_SECONDS
+                * attempt
+            )
+
+    raise RuntimeError(
+        f"{request_name}失败。"
+    )
+
+
+# 获取东方财富指定市场的全部股票行业数据。
+def fetch_eastmoney_market_industries(
+    session: requests.Session,
+    exchange: str,
+    market_name: str,
+    market_filter: str,
+) -> list[dict[str, Any]]:
+    """获取东方财富指定市场的全部股票行业数据。"""
+
+    page_number = 1
+    page_total = 1
+    market_records: list[dict[str, Any]] = []
+
+    while page_number <= page_total:
+        params = {
+            "pn": str(page_number),
+            "pz": str(EASTMONEY_PAGE_SIZE),
+            "po": "1",
+            "np": "1",
+            "ut": (
+                "bd1d9ddb04089700"
+                "cf9c27f6f7426281"
+            ),
+            "fltt": "2",
+            "invt": "2",
+            "fid": "f12",
+            "fs": market_filter,
+            "fields": (
+                "f2,f3,f5,f6,f8,f9,f10,"
+                "f12,f14,f20,f21,f23,f100"
+            ),
+        }
+        response_data = request_eastmoney_page(
+            session=session,
+            params=params,
+            request_name=(
+                f"东方财富{market_name}"
+                f"第{page_number}页请求"
+            ),
         )
+        raw_records = response_data.get("diff")
 
-        if query_result.error_code != "0":
-            raise RuntimeError(
-                "行业分类查询失败："
-                f"{query_result.error_msg}"
+        if isinstance(raw_records, dict):
+            raw_records = list(
+                raw_records.values()
             )
 
-        industry_records: list[
-            dict[str, str]
-        ] = []
-
-        while query_result.next():
-            row_values = (
-                query_result.get_row_data()
+        if not isinstance(raw_records, list):
+            raise ValueError(
+                f"东方财富{market_name}"
+                "股票列表格式异常。"
             )
 
-            row_data = dict(
-                zip(
-                    query_result.fields,
-                    row_values,
+        source_total = response_data.get("total")
+
+        try:
+            source_total = int(source_total)
+        except (
+            TypeError,
+            ValueError,
+        ) as error:
+            raise ValueError(
+                f"东方财富{market_name}"
+                "股票总数无效。"
+            ) from error
+
+        if page_number == 1:
+            actual_page_size = len(raw_records)
+
+            if (
+                source_total > 0
+                and actual_page_size == 0
+            ):
+                raise ValueError(
+                    f"东方财富{market_name}"
+                    "返回了空股票列表。"
                 )
-            )
 
-            stock_code = (
-                normalize_baostock_code(
-                    row_data.get("code")
+            if actual_page_size > 0:
+                page_total = math.ceil(
+                    source_total
+                    / actual_page_size
                 )
-            )
 
-            # 只保留沪深股票。
-            if not stock_code:
+        for raw_record in raw_records:
+            if not isinstance(
+                raw_record,
+                dict,
+            ):
                 continue
 
+            stock_code = (
+                normalize_eastmoney_code(
+                    raw_record.get("f12")
+                )
+            )
             stock_name = str(
-                row_data.get(
-                    "code_name",
-                    "",
-                )
+                raw_record.get("f14") or ""
+            ).strip()
+            industry_name = str(
+                raw_record.get("f100") or ""
             ).strip()
 
-            industry = str(
-                row_data.get(
-                    "industry",
-                    "",
-                )
-            ).strip()
+            if (
+                not stock_code
+                or not stock_name
+            ):
+                continue
 
-            classification_standard = str(
-                row_data.get(
-                    "industryClassification",
-                    "",
-                )
-            ).strip()
-
-            update_date = str(
-                row_data.get(
-                    "updateDate",
-                    "",
-                )
-            ).strip()
-
-            industry_records.append(
+            market_records.append(
                 {
                     "code": stock_code,
                     "name": stock_name,
+                    "exchange": exchange,
                     "industry": (
-                        industry
-                        or "未分类"
+                        industry_name
+                        if industry_name
+                        not in {"-", "--"}
+                        else "未分类"
                     ),
-                    "classification_standard": (
-                        classification_standard
-                        or "未知标准"
-                    ),
-                    "update_date": update_date,
+                    "latest_price":
+                        normalize_eastmoney_number(
+                            raw_record.get("f2")
+                        ),
+                    "change_percent":
+                        normalize_eastmoney_number(
+                            raw_record.get("f3")
+                        ),
+                    "volume":
+                        normalize_eastmoney_number(
+                            raw_record.get("f5")
+                        ),
+                    "amount":
+                        normalize_eastmoney_number(
+                            raw_record.get("f6")
+                        ),
+                    "turnover_rate":
+                        normalize_eastmoney_number(
+                            raw_record.get("f8")
+                        ),
+                    "pe_dynamic":
+                        normalize_eastmoney_number(
+                            raw_record.get("f9")
+                        ),
+                    "volume_ratio":
+                        normalize_eastmoney_number(
+                            raw_record.get("f10")
+                        ),
+                    "total_market_value":
+                        normalize_eastmoney_number(
+                            raw_record.get("f20")
+                        ),
+                    "circulating_market_value":
+                        normalize_eastmoney_number(
+                            raw_record.get("f21")
+                        ),
+                    "pb_ratio":
+                        normalize_eastmoney_number(
+                            raw_record.get("f23")
+                        ),
                 }
             )
 
-        return industry_records
+        page_number += 1
 
+        if page_number <= page_total:
+            time.sleep(
+                EASTMONEY_REQUEST_INTERVAL_SECONDS
+            )
+
+    unique_records = {
+        record["code"]: record
+        for record in market_records
+    }
+
+    if len(unique_records) != source_total:
+        raise ValueError(
+            f"东方财富{market_name}数量校验失败："
+            f"接口报告{source_total}只，"
+            f"实际整理{len(unique_records)}只。"
+        )
+
+    return list(unique_records.values())
+
+
+# 从东方财富获取沪深股票及其行业分类。
+def fetch_stock_industries() -> list[dict[str, Any]]:
+    """从东方财富获取沪深股票及其行业分类。"""
+
+    print(
+        "正在串行获取东方财富沪深股票"
+        "行业分类……"
+    )
+
+    industry_records: list[
+        dict[str, Any]
+    ] = []
+
+    with requests.Session() as session:
+        session.headers.update(
+            {
+                "Accept": (
+                    "application/json,"
+                    "text/plain,*/*"
+                ),
+                "Referer": (
+                    "https://quote.eastmoney.com/"
+                    "center/gridlist.html"
+                    "#hs_a_board"
+                ),
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; "
+                    "Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) "
+                    "Chrome/126.0.0.0 Safari/537.36"
+                ),
+            }
+        )
+
+        for market_index, market in enumerate(
+            EASTMONEY_MARKETS
+        ):
+            if market_index > 0:
+                time.sleep(
+                    EASTMONEY_REQUEST_INTERVAL_SECONDS
+                )
+
+            market_records = (
+                fetch_eastmoney_market_industries(
+                    session=session,
+                    exchange=market["exchange"],
+                    market_name=market["name"],
+                    market_filter=market["filter"],
+                )
+            )
+            industry_records.extend(
+                market_records
+            )
+
+            print(
+                f"东方财富{market['name']}股票数量：",
+                len(market_records),
+            )
+
+    return industry_records
+
+
+# 对照东方财富与StockLab数据库中的股票数量。
+def compare_stock_counts(
+    industry_records: list[dict[str, Any]],
+) -> dict[str, int]:
+    """对照东方财富与StockLab数据库中的股票数量。"""
+
+    if not industry_records:
+        raise ValueError(
+            "没有可以对照的东方财富股票数据。"
+        )
+
+    source_by_code = {
+        record["code"]: record
+        for record in industry_records
+    }
+    database_session = SessionLocal()
+
+    try:
+        database_stocks = list(
+            database_session.execute(
+                select(
+                    Stock.code,
+                    Stock.exchange,
+                )
+            ).all()
+        )
     finally:
-        bs.logout()
+        database_session.close()
 
-        print("BaoStock 已安全退出。")
+    database_by_code = {
+        stock.code: stock.exchange
+        for stock in database_stocks
+    }
+    source_codes = set(source_by_code)
+    database_codes = set(database_by_code)
+    matched_codes = (
+        source_codes
+        & database_codes
+    )
 
+    comparison = {
+        "eastmoney_total":
+            len(source_codes),
+        "eastmoney_sh_total":
+            sum(
+                1
+                for record in source_by_code.values()
+                if record["exchange"] == "SH"
+            ),
+        "eastmoney_sz_total":
+            sum(
+                1
+                for record in source_by_code.values()
+                if record["exchange"] == "SZ"
+            ),
+        "database_total":
+            len(database_codes),
+        "database_sh_total":
+            sum(
+                1
+                for exchange in database_by_code.values()
+                if exchange == "SH"
+            ),
+        "database_sz_total":
+            sum(
+                1
+                for exchange in database_by_code.values()
+                if exchange == "SZ"
+            ),
+        "matched_total":
+            len(matched_codes),
+        "eastmoney_only_total":
+            len(
+                source_codes
+                - database_codes
+            ),
+        "database_only_total":
+            len(
+                database_codes
+                - source_codes
+            ),
+    }
+
+    return comparison
+
+
+# 将东方财富行业分类写入StockLab数据库。
 def sync_industries_to_database(
-    industry_records: list[dict[str, str]],
+    industry_records: list[dict[str, Any]],
     batch_size: int = 500,
 ) -> dict[str, int]:
-    """
-    将 BaoStock 行业分类写入 SQLite。
-
-    只更新数据库中已经存在的股票，
-    不新增 BaoStock 中的其他证券记录。
-
-    行业为“未分类”时不覆盖数据库。
-    """
+    """将东方财富行业分类写入StockLab数据库。"""
 
     if not industry_records:
         raise ValueError(
             "没有可以同步的行业数据。"
         )
 
+    if batch_size <= 0:
+        raise ValueError(
+            "批量写入数量必须大于0。"
+        )
+
     database_session = SessionLocal()
 
     try:
-        # 读取 StockLab 数据库中现有的股票代码。
-        existing_codes = set(
-            database_session.scalars(
-                select(Stock.code)
+        database_industries = dict(
+            database_session.execute(
+                select(
+                    Stock.code,
+                    Stock.industry,
+                )
             ).all()
         )
-
-        print(
-            "StockLab 数据库股票数量：",
-            len(existing_codes),
-        )
-
-
-        # 使用字典按照股票代码去重。
-        # 同一个代码如果出现多次，
-        # 保留最后一条有效行业数据。
-
-        industry_by_code: dict[
-            str,
-            str
-        ] = {}
-
-        for record in industry_records:
-            stock_code = record["code"]
-
-            industry_name = record[
-                "industry"
-            ]
-
-            if industry_name == "未分类":
-                continue
-
-            industry_by_code[
-                stock_code
-            ] = industry_name
-
-        matched_records: list[
-            dict[str, str]
-        ] = []
-
-        unmatched_count = 0
-
-        for stock_code, industry_name in (
-            industry_by_code.items()
-        ):
-            if stock_code not in existing_codes:
-                unmatched_count += 1
-                continue
-
-            matched_records.append(
-                {
-                    "target_code": stock_code,
-                    "new_industry": industry_name,
-                }
-            )
-
-        print(
-            "有效行业分类数量：",
-            len(industry_by_code),
-        )
-
-        print(
-            "与数据库匹配的数量：",
-            len(matched_records),
-        )
-
-        print(
-            "数据库中未找到的数量：",
-            unmatched_count,
-        )
-
-        if not matched_records:
-            raise ValueError(
-                "没有行业数据与数据库股票代码匹配。"
-            )
-
-        update_statement = (
-            Stock.__table__
-            .update()
-            .where(
-                Stock.__table__.c.code
-                == bindparam("target_code")
-            )
-            .values(
-                industry=bindparam(
-                    "new_industry"
+        valid_industry_by_code = {
+            record["code"]: record["industry"]
+            for record in industry_records
+            if record["industry"] != "未分类"
+        }
+        delisted_unclassified_by_code = {
+            record["code"]: "未分类"
+            for record in industry_records
+            if (
+                record["industry"] == "未分类"
+                and record["name"].startswith(
+                    "退市"
                 )
             )
+        }
+        industry_by_code = {
+            **valid_industry_by_code,
+            **delisted_unclassified_by_code,
+        }
+        matched_codes = (
+            set(industry_by_code)
+            & set(database_industries)
         )
+        changed_records = [
+            {
+                "target_code": stock_code,
+                "new_industry": (
+                    industry_by_code[
+                        stock_code
+                    ]
+                ),
+            }
+            for stock_code in sorted(
+                matched_codes
+            )
+            if (
+                database_industries[
+                    stock_code
+                ]
+                != industry_by_code[
+                    stock_code
+                ]
+            )
+        ]
 
-        total_count = len(matched_records)
-
-        for start_index in range(
-            0,
-            total_count,
-            batch_size,
-        ):
-            end_index = (
-                start_index + batch_size
+        if changed_records:
+            update_statement = (
+                Stock.__table__
+                .update()
+                .where(
+                    Stock.__table__.c.code
+                    == bindparam(
+                        "target_code"
+                    )
+                )
+                .values(
+                    industry=bindparam(
+                        "new_industry"
+                    )
+                )
+            )
+            total_count = len(
+                changed_records
             )
 
-            batch_records = matched_records[
-                start_index:end_index
-            ]
-
-            database_session.execute(
-                update_statement,
-                batch_records,
-            )
-
-            processed_count = min(
-                end_index,
+            for start_index in range(
+                0,
                 total_count,
-            )
+                batch_size,
+            ):
+                end_index = (
+                    start_index
+                    + batch_size
+                )
+                batch_records = (
+                    changed_records[
+                        start_index:end_index
+                    ]
+                )
+                database_session.execute(
+                    update_statement,
+                    batch_records,
+                )
 
+                print(
+                    "行业写入进度："
+                    f"{min(end_index, total_count)}"
+                    f"/{total_count}"
+                )
+
+            database_session.commit()
+        else:
             print(
-                "行业写入进度："
-                f"{processed_count}"
-                f"/{total_count}"
+                "行业分类没有变化，跳过数据库写入。"
             )
 
-        database_session.commit()
+        source_codes = {
+            record["code"]
+            for record in industry_records
+        }
 
         return {
             "source_total":
-                len(industry_records),
-
+                len(source_codes),
             "valid_total":
-                len(industry_by_code),
-
+                len(valid_industry_by_code),
+            "matched_total":
+                len(matched_codes),
             "updated_total":
-                len(matched_records),
-
-            "unmatched_total":
-                unmatched_count,
+                len(changed_records),
+            "cleared_total":
+                sum(
+                    1
+                    for record in changed_records
+                    if (
+                        record["new_industry"]
+                        == "未分类"
+                    )
+                ),
+            "unchanged_total":
+                (
+                    len(matched_codes)
+                    - len(changed_records)
+                ),
+            "source_unmatched_total":
+                len(
+                    source_codes
+                    - set(database_industries)
+                ),
+            "database_unmatched_total":
+                len(
+                    set(database_industries)
+                    - source_codes
+                ),
         }
 
     except Exception:
@@ -312,80 +645,140 @@ def sync_industries_to_database(
     finally:
         database_session.close()
 
-## 增加行业写入数据库函数
-if __name__ == "__main__":
-    records = fetch_stock_industries()
 
+# 抓取、对照并同步东方财富行业分类。
+def main() -> None:
+    """抓取、对照并同步东方财富行业分类。"""
+
+    records = fetch_stock_industries()
     classified_count = sum(
         1
         for record in records
-        if record["industry"]
-        != "未分类"
+        if record["industry"] != "未分类"
     )
-
-    unclassified_count = (
-        len(records)
-        - classified_count
-    )
-
-    industry_names = sorted(
-        {
-            record["industry"]
-            for record in records
-            if record["industry"]
-            != "未分类"
-        }
+    industry_names = {
+        record["industry"]
+        for record in records
+        if record["industry"] != "未分类"
+    }
+    comparison = compare_stock_counts(
+        records
     )
 
     print()
+    print("股票数量对照：")
     print(
-        "行业数据总数量：",
-        len(records),
+        "东方财富沪市：",
+        comparison["eastmoney_sh_total"],
     )
-
     print(
-        "已有行业分类数量：",
+        "StockLab沪市：",
+        comparison["database_sh_total"],
+    )
+    print(
+        "东方财富深市：",
+        comparison["eastmoney_sz_total"],
+    )
+    print(
+        "StockLab深市：",
+        comparison["database_sz_total"],
+    )
+    print(
+        "东方财富沪深合计：",
+        comparison["eastmoney_total"],
+    )
+    print(
+        "StockLab沪深合计：",
+        comparison["database_total"],
+    )
+    print(
+        "双方代码匹配：",
+        comparison["matched_total"],
+    )
+    print(
+        "仅东方财富存在：",
+        comparison["eastmoney_only_total"],
+    )
+    print(
+        "仅StockLab存在：",
+        comparison["database_only_total"],
+    )
+    print()
+    print(
+        "东方财富已分类股票数量：",
         classified_count,
     )
-
     print(
-        "未分类数量：",
-        unclassified_count,
+        "东方财富未分类股票数量：",
+        len(records) - classified_count,
     )
-
     print(
-        "不同的行业数量：",
+        "东方财富行业数量：",
         len(industry_names),
     )
-
     print()
-    print("开始写入行业分类……")
+    print("开始写入东方财富行业分类……")
 
     sync_result = (
         sync_industries_to_database(
             records
         )
     )
+    review_rebuild_result = None
+
+    if sync_result["updated_total"] > 0:
+        print()
+        print(
+            "检测到行业变化，"
+            "开始同步前端复盘分类……"
+        )
+        review_rebuild_result = (
+            rebuild_industry_reviews()
+        )
 
     print()
-    print("行业分类同步完成。")
-
+    print("东方财富行业分类同步完成。")
     print(
-        "数据源记录数量：",
-        sync_result["source_total"],
-    )
-
-    print(
-        "有效行业数量：",
+        "有效分类数量：",
         sync_result["valid_total"],
     )
-
     print(
-        "成功更新数量：",
+        "有效分类匹配数量：",
+        sync_result["matched_total"],
+    )
+    print(
+        "实际更新数量：",
         sync_result["updated_total"],
     )
-
     print(
-        "未匹配数量：",
-        sync_result["unmatched_total"],
+        "退市股置为未分类数量：",
+        sync_result["cleared_total"],
     )
+    print(
+        "分类未变化数量：",
+        sync_result["unchanged_total"],
+    )
+    print(
+        "东方财富独有数量：",
+        sync_result[
+            "source_unmatched_total"
+        ],
+    )
+    print(
+        "StockLab独有数量：",
+        sync_result[
+            "database_unmatched_total"
+        ],
+    )
+
+    if review_rebuild_result:
+        print(
+            "行业汇总重建数量：",
+            review_rebuild_result[
+                "inserted_total"
+            ],
+        )
+
+
+if __name__ == "__main__":
+    main()

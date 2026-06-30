@@ -31,30 +31,22 @@ from app.models import (
 )
 
 
-# 成交额热点行业数量。
-TOP_SECTOR_LIMIT = 9
-
-# 每个热点行业展示的股票数量。
-TOP_STOCK_LIMIT_PER_SECTOR = 20
-
 # 涨跌停行业分布最多返回的行业数量。
 LIMIT_DISTRIBUTION_SECTOR_LIMIT = 9
-
-# 每个涨跌停行业最多返回的股票数量。
-LIMIT_STOCK_LIMIT_PER_SECTOR = 20
-
-
-
-# 复盘日期统一按照中国上海时间计算。
-SHANGHAI_TIMEZONE = ZoneInfo(
-    "Asia/Shanghai"
-)
 
 # 热点行业数量。
 TOP_SECTOR_LIMIT = 9
 
 # 每个热点行业展示的股票数量。
 TOP_STOCK_LIMIT = 20
+
+# 每个涨跌停行业最多返回的股票数量。
+LIMIT_STOCK_LIMIT_PER_SECTOR = 20
+
+# 复盘日期统一按照中国上海时间计算。
+SHANGHAI_TIMEZONE = ZoneInfo(
+    "Asia/Shanghai"
+)
 
 # 增加统一的非 ST 过滤条件
 def build_non_st_review_condition():

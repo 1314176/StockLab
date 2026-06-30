@@ -3874,3 +3874,133 @@ table td {
         justify-content: space-between;
     }
 }
+.eastmoney-update-panel {
+    margin: 12px 0 22px;
+    padding: 20px 22px;
+    border: 1px solid rgba(68, 221, 255, 0.26);
+    border-radius: 18px;
+    background:
+        linear-gradient(
+            135deg,
+            rgba(10, 29, 57, 0.92),
+            rgba(20, 13, 48, 0.88)
+        );
+    box-shadow:
+        0 16px 42px rgba(0, 0, 0, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.eastmoney-update-heading,
+.eastmoney-update-progress-row,
+.eastmoney-update-details {
+    display: flex;
+    align-items: center;
+}
+
+.eastmoney-update-heading {
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 16px;
+}
+
+.eastmoney-update-heading h2 {
+    margin-top: 4px;
+    font-size: 20px;
+}
+
+.eastmoney-update-status {
+    flex: 0 0 auto;
+    padding: 7px 12px;
+    border: 1px solid rgba(68, 221, 255, 0.34);
+    border-radius: 999px;
+    color: var(--cyan);
+    font-size: 13px;
+    background: rgba(68, 221, 255, 0.08);
+}
+
+.eastmoney-update-status.is-completed {
+    border-color: rgba(60, 240, 168, 0.36);
+    color: var(--green);
+    background: rgba(60, 240, 168, 0.08);
+}
+
+.eastmoney-update-status.is-failed,
+.eastmoney-update-status.is-stalled {
+    border-color: rgba(255, 93, 124, 0.42);
+    color: #ff8199;
+    background: rgba(255, 93, 124, 0.1);
+}
+
+.eastmoney-update-progress-row {
+    gap: 14px;
+}
+
+.eastmoney-update-progress-track {
+    position: relative;
+    flex: 1;
+    height: 12px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(116, 153, 188, 0.16);
+}
+
+.eastmoney-update-progress-bar {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background:
+        linear-gradient(
+            90deg,
+            var(--blue),
+            var(--cyan),
+            var(--green)
+        );
+    box-shadow: 0 0 18px rgba(68, 221, 255, 0.5);
+    transition: width 0.45s ease;
+}
+
+#eastmoney-update-percent {
+    width: 72px;
+    color: var(--cyan);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.eastmoney-update-details {
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 13px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.eastmoney-update-details span {
+    white-space: nowrap;
+}
+
+.eastmoney-update-message {
+    margin-top: 10px;
+    color: #cfe7f7;
+    font-size: 13px;
+}
+
+@media (max-width: 720px) {
+    .eastmoney-update-panel {
+        padding: 17px 16px;
+    }
+
+    .eastmoney-update-heading {
+        align-items: flex-start;
+    }
+
+    .eastmoney-update-progress-row {
+        align-items: flex-end;
+    }
+
+    .eastmoney-update-details {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 6px;
+    }
+}

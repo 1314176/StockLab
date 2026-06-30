@@ -18,9 +18,9 @@ from collections import deque
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-import baostock as bs
+import akshare as ak
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -65,11 +65,12 @@ def parse_date(
         ) from error
 
 
+# 将东方财富数值字段安全转换为浮点数。
 def safe_float(
     value: Any,
 ) -> float | None:
     """
-    将BaoStock字符串安全转换为浮点数。
+    将东方财富字段安全转换为浮点数。
     """
 
     if value is None:
@@ -170,37 +171,7 @@ def normalize_industry(
     return clean_value or "未分类"
 
 
-def convert_to_baostock_code(
-    stock_code: str,
-) -> str:
-    """
-    将六位股票代码转换为BaoStock格式。
-
-    600000 -> sh.600000
-    688001 -> sh.688001
-    000001 -> sz.000001
-    300001 -> sz.300001
-    """
-
-    clean_code = str(
-        stock_code
-    ).strip().zfill(6)
-
-    if clean_code.startswith(
-        (
-            "600",
-            "601",
-            "603",
-            "605",
-            "688",
-            "689",
-        )
-    ):
-        return f"sh.{clean_code}"
-
-    return f"sz.{clean_code}"
-
-
+# 统一股票交易所代码。
 def normalize_exchange(
     stock: Stock,
 ) -> str:
@@ -218,17 +189,9 @@ def normalize_exchange(
     }:
         return exchange
 
-    baostock_code = (
-        convert_to_baostock_code(
-            stock.code
-        )
-    )
-
     return (
         "SH"
-        if baostock_code.startswith(
-            "sh."
-        )
+        if str(stock.code).startswith("6")
         else "SZ"
     )
 
@@ -347,13 +310,14 @@ def calculate_limit_status(
     )
 
 
+# 从东方财富查询单只股票的未复权历史日线。
 def query_stock_history(
     stock: Stock,
     start_date: date,
     end_date: date,
 ) -> list[dict[str, str]]:
     """
-    从BaoStock查询单只股票历史日线。
+    从东方财富查询单只股票历史日线。
 
     查询日期会额外向前扩展，
     用于计算回填开始日期附近的连板数据。
@@ -366,63 +330,139 @@ def query_stock_history(
         )
     )
 
-    fields = (
-        "date,"
-        "code,"
-        "open,"
-        "high,"
-        "low,"
-        "close,"
-        "preclose,"
-        "volume,"
-        "amount,"
-        "turn,"
-        "tradestatus,"
-        "pctChg,"
-        "isST"
-    )
-
-    query_result = (
-        bs.query_history_k_data_plus(
-            convert_to_baostock_code(
-                stock.code
-            ),
-            fields,
-            start_date=(
-                query_start_date
-                .isoformat()
-            ),
-            end_date=(
-                end_date.isoformat()
-            ),
-            frequency="d",
-            adjustflag="3",
-        )
-    )
-
-    if query_result.error_code != "0":
-        raise RuntimeError(
-            f"{stock.code} "
-            f"{stock.name} "
-            "历史行情查询失败："
-            f"{query_result.error_msg}"
-        )
-
-    rows: list[
-        dict[str, str]
-    ] = []
-
-    while query_result.next():
-        row = dict(
-            zip(
-                query_result.fields,
-                query_result
-                .get_row_data(),
+    frame = ak.stock_zh_a_hist(
+        symbol=stock.code,
+        period="daily",
+        start_date=(
+            query_start_date.strftime(
+                "%Y%m%d"
             )
+        ),
+        end_date=(
+            end_date.strftime(
+                "%Y%m%d"
+            )
+        ),
+        adjust="",
+        timeout=20,
+    )
+    rows: list[dict[str, str]] = []
+    stock_name = str(
+        stock.name or ""
+    ).strip().upper()
+    is_st = stock_name.startswith(
+        (
+            "ST",
+            "*ST",
+            "S*ST",
         )
+    )
 
+    if frame is None or frame.empty:
+        return rows
+
+    for _, source_row in frame.iterrows():
+        close_price = safe_float(
+            source_row.get("收盘")
+        )
+        change_amount = safe_float(
+            source_row.get("涨跌额")
+        )
+        preclose_price = (
+            close_price - change_amount
+            if (
+                close_price is not None
+                and change_amount is not None
+            )
+            else None
+        )
+        trade_date_value = source_row.get(
+            "日期"
+        )
+        trade_date_text = (
+            trade_date_value.strftime(
+                "%Y-%m-%d"
+            )
+            if hasattr(
+                trade_date_value,
+                "strftime",
+            )
+            else str(trade_date_value)
+        )
         rows.append(
-            row
+            {
+                "date":
+                    trade_date_text,
+                "code":
+                    stock.code,
+                "open":
+                    str(
+                        source_row.get(
+                            "开盘",
+                            "",
+                        )
+                    ),
+                "high":
+                    str(
+                        source_row.get(
+                            "最高",
+                            "",
+                        )
+                    ),
+                "low":
+                    str(
+                        source_row.get(
+                            "最低",
+                            "",
+                        )
+                    ),
+                "close":
+                    str(
+                        source_row.get(
+                            "收盘",
+                            "",
+                        )
+                    ),
+                "preclose":
+                    (
+                        str(preclose_price)
+                        if preclose_price
+                        is not None
+                        else ""
+                    ),
+                "volume":
+                    str(
+                        source_row.get(
+                            "成交量",
+                            "",
+                        )
+                    ),
+                "amount":
+                    str(
+                        source_row.get(
+                            "成交额",
+                            "",
+                        )
+                    ),
+                "turn":
+                    str(
+                        source_row.get(
+                            "换手率",
+                            "",
+                        )
+                    ),
+                "tradestatus":
+                    "1",
+                "pctChg":
+                    str(
+                        source_row.get(
+                            "涨跌幅",
+                            "",
+                        )
+                    ),
+                "isST":
+                    "1" if is_st else "0",
+            }
         )
 
     rows.sort(
@@ -436,6 +476,7 @@ def query_stock_history(
     return rows
 
 
+# 将东方财富历史行情转换为数据库记录并计算涨跌停指标。
 def build_stock_daily_records(
     stock: Stock,
     rows: list[dict[str, str]],
@@ -443,7 +484,7 @@ def build_stock_daily_records(
     save_end_date: date,
 ) -> list[dict[str, Any]]:
     """
-    把BaoStock历史行情转换为数据库记录。
+    把东方财富历史行情转换为数据库记录。
 
     同时计算：
     1. 涨停、跌停
@@ -792,13 +833,21 @@ def save_failed_records(
     )
 
 
+# 批量回填东方财富股票历史日行情。
 def sync_historical_market(
     start_date: date,
     end_date: date,
     offset: int = 0,
     stock_limit: int | None = None,
     batch_size: int = 1000,
-    sleep_seconds: float = 0.03,
+    sleep_seconds: float = 1.0,
+    progress_callback: (
+        Callable[
+            [dict[str, Any]],
+            None,
+        ]
+        | None
+    ) = None,
 ) -> dict[str, Any]:
     """
     批量回填股票历史日行情。
@@ -817,8 +866,6 @@ def sync_historical_market(
         )
 
     database_session = SessionLocal()
-
-    login_result = None
 
     try:
         stocks = list(
@@ -852,22 +899,6 @@ def sync_historical_market(
                 "当前 offset 和 limit "
                 "没有选中任何股票。"
             )
-
-        print(
-            "正在登录BaoStock……"
-        )
-
-        login_result = bs.login()
-
-        if login_result.error_code != "0":
-            raise RuntimeError(
-                "BaoStock登录失败："
-                f"{login_result.error_msg}"
-            )
-
-        print(
-            "BaoStock登录成功。"
-        )
 
         print()
         print(
@@ -1001,6 +1032,29 @@ def sync_historical_market(
                     f"{len(failed_items)}只"
                 )
 
+            if progress_callback is not None:
+                progress_callback(
+                    {
+                        "current":
+                            index,
+                        "total":
+                            total_stock_count,
+                        "code":
+                            stock.code,
+                        "name":
+                            stock.name,
+                        "success_total":
+                            success_stock_count,
+                        "failed_total":
+                            len(failed_items),
+                        "processed_row_total":
+                            processed_row_count
+                            + len(
+                                record_buffer
+                            ),
+                    }
+                )
+
             if sleep_seconds > 0:
                 time.sleep(
                     sleep_seconds
@@ -1056,17 +1110,6 @@ def sync_historical_market(
         raise
 
     finally:
-        if (
-            login_result is not None
-            and login_result.error_code
-            == "0"
-        ):
-            bs.logout()
-
-            print(
-                "BaoStock已安全退出。"
-            )
-
         database_session.close()
 
 

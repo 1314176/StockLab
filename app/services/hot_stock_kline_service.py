@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 # 第三方库
-import baostock as bs
+import akshare as ak
 from sqlalchemy import (
     func,
     or_,
@@ -120,42 +120,12 @@ def load_hot_stock_kline_cache(
     ):
         return None
 
-def convert_to_baostock_code(
-    stock_code: str,
-) -> str:
-    """
-    将普通股票代码转换为BaoStock格式。
-
-    600000 -> sh.600000
-    688496 -> sh.688496
-    000001 -> sz.000001
-    300001 -> sz.300001
-    """
-
-    clean_code = str(
-        stock_code
-    ).strip().zfill(6)
-
-    if clean_code.startswith(
-        (
-            "600",
-            "601",
-            "603",
-            "605",
-            "688",
-            "689",
-        )
-    ):
-        return f"sh.{clean_code}"
-
-    return f"sz.{clean_code}"
-
-
+# 将东方财富返回值安全转换为浮点数。
 def safe_float(
     value: Any,
 ) -> float | None:
     """
-    将BaoStock返回的字符串安全转换为浮点数。
+    将东方财富返回的字符串安全转换为浮点数。
     """
 
     if value is None:
@@ -315,87 +285,56 @@ def query_single_stock_kline(
         )
     )
 
-    baostock_code = (
-        convert_to_baostock_code(
-            stock_code
-        )
+    frame = ak.stock_zh_a_hist(
+        symbol=stock_code,
+        period="daily",
+        start_date=(
+            start_date.strftime(
+                "%Y%m%d"
+            )
+        ),
+        end_date=(
+            end_date.strftime(
+                "%Y%m%d"
+            )
+        ),
+        adjust="",
+        timeout=20,
     )
 
-    fields = (
-        "date,"
-        "code,"
-        "open,"
-        "high,"
-        "low,"
-        "close,"
-        "volume,"
-        "amount,"
-        "tradestatus"
-    )
-
-    query_result = (
-        bs.query_history_k_data_plus(
-            baostock_code,
-            fields,
-            start_date=(
-                start_date.isoformat()
-            ),
-            end_date=(
-                end_date.isoformat()
-            ),
-            frequency="d",
-            adjustflag="3",
-        )
-    )
-
-    if query_result.error_code != "0":
+    if frame is None or frame.empty:
         raise RuntimeError(
-            f"{stock_code} "
-            f"{stock_name} "
-            "K线查询失败："
-            f"{query_result.error_msg}"
+            f"{stock_code} {stock_name} "
+            "东方财富未返回K线数据。"
         )
 
     bars: list[
         dict[str, Any]
     ] = []
 
-    while query_result.next():
-        row = dict(
-            zip(
-                query_result.fields,
-                query_result.get_row_data(),
-            )
-        )
-
-        # 只保留正常交易日。
-        if row.get(
-            "tradestatus"
-        ) != "1":
-            continue
-
+    for _, row in frame.iterrows():
         open_price = safe_float(
-            row.get("open")
+            row.get("开盘")
         )
 
         close_price = safe_float(
-            row.get("close")
+            row.get("收盘")
         )
 
         low_price = safe_float(
-            row.get("low")
+            row.get("最低")
         )
 
         high_price = safe_float(
-            row.get("high")
+            row.get("最高")
         )
 
         volume = safe_float(
-            row.get("volume")
+            row.get("成交量")
         )
 
         amount = safe_float(
-            row.get("amount")
+            row.get("成交额")
         )
 
         if (
@@ -409,9 +348,21 @@ def query_single_stock_kline(
         bars.append(
             {
                 "date":
-                    row.get(
-                        "date",
-                        "",
+                    (
+                        row.get("日期")
+                        .strftime(
+                            "%Y-%m-%d"
+                        )
+                        if hasattr(
+                            row.get("日期"),
+                            "strftime",
+                        )
+                        else str(
+                            row.get(
+                                "日期",
+                                "",
+                            )
+                        )[:10]
                     ),
 
                 "value": [
@@ -494,7 +445,7 @@ def build_hot_stock_kline_payload(
     """
     批量获取热点行业股票K线。
 
-    整个批次只登录一次BaoStock。
+    全部K线仅从东方财富获取。
     """
 
     hot_stocks = collect_hot_stocks(
@@ -546,22 +497,6 @@ def build_hot_stock_kline_payload(
         return empty_payload
 
 
-    print(
-        "正在登录BaoStock……"
-    )
-
-    login_result = bs.login()
-
-    if login_result.error_code != "0":
-        raise RuntimeError(
-            "BaoStock登录失败："
-            f"{login_result.error_msg}"
-        )
-
-    print(
-        "BaoStock登录成功。"
-    )
-
     items: dict[
         str,
         dict[str, Any]
@@ -575,62 +510,54 @@ def build_hot_stock_kline_payload(
         hot_stocks
     )
 
-    try:
-        for index, stock in enumerate(
-            hot_stocks,
-            start=1,
+    for index, stock in enumerate(
+        hot_stocks,
+        start=1,
+    ):
+        try:
+            kline_data = (
+                query_single_stock_kline(
+                    stock_code=(
+                        stock["code"]
+                    ),
+                    stock_name=(
+                        stock["name"]
+                    ),
+                    industry=(
+                        stock["industry"]
+                    ),
+                    end_date=trade_date,
+                    days=days,
+                )
+            )
+
+            items[
+                stock["code"]
+            ] = kline_data
+
+        except Exception as error:
+            failed_items.append(
+                {
+                    "code":
+                        stock["code"],
+
+                    "name":
+                        stock["name"],
+
+                    "message":
+                        str(error),
+                }
+            )
+
+        if (
+            index % 5 == 0
+            or index == total_count
         ):
-            try:
-                kline_data = (
-                    query_single_stock_kline(
-                        stock_code=(
-                            stock["code"]
-                        ),
-                        stock_name=(
-                            stock["name"]
-                        ),
-                        industry=(
-                            stock["industry"]
-                        ),
-                        end_date=trade_date,
-                        days=days,
-                    )
-                )
-
-                items[
-                    stock["code"]
-                ] = kline_data
-
-            except Exception as error:
-                failed_items.append(
-                    {
-                        "code":
-                            stock["code"],
-
-                        "name":
-                            stock["name"],
-
-                        "message":
-                            str(error),
-                    }
-                )
-
-            if (
-                index % 5 == 0
-                or index == total_count
-            ):
-                print(
-                    "热点股票K线进度："
-                    f"{index}"
-                    f"/{total_count}"
-                )
-
-    finally:
-        bs.logout()
-
-        print(
-            "BaoStock已安全退出。"
-        )
+            print(
+                "热点股票K线进度："
+                f"{index}"
+                f"/{total_count}"
+            )
 
     payload = {
         "status": "ok",

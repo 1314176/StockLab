@@ -21,12 +21,16 @@ from typing import Sequence
 from zoneinfo import ZoneInfo
 
 # 第三方库
-import baostock as bs
+import akshare as ak
 from sqlalchemy import func, select
 
 # 项目内部模块
 from app.database import SessionLocal
 from app.models import MarketDailyReview
+from app.services.eastmoney_full_update_service import (
+    load_checkpoint,
+    update_progress,
+)
 
 
 PROJECT_ROOT = (
@@ -59,6 +63,8 @@ LOCK_FILE = (
     DATA_DIR
     / ".daily_update.lock"
 )
+
+DAILY_UPDATE_TOTAL_STEPS = 6
 
 BEIJING_TIMEZONE = ZoneInfo(
     "Asia/Shanghai"
@@ -244,62 +250,36 @@ def release_lock(
         pass
 
 
+# 使用东方财富上证指数日线判断指定日期是否为交易日。
 def is_trading_day(
     target_date: date,
 ) -> bool:
     """
-    使用BaoStock交易日历判断当天是否交易。
+    使用东方财富上证指数日线判断当天是否交易。
     """
 
-    login_result = bs.login()
+    date_text = target_date.strftime(
+        "%Y%m%d"
+    )
+    frame = ak.index_zh_a_hist(
+        symbol="000001",
+        period="daily",
+        start_date=date_text,
+        end_date=date_text,
+    )
 
-    if login_result.error_code != "0":
-        raise RuntimeError(
-            "BaoStock登录失败："
-            f"{login_result.error_msg}"
-        )
-
-    try:
-        query_result = (
-            bs.query_trade_dates(
-                start_date=(
-                    target_date.isoformat()
-                ),
-                end_date=(
-                    target_date.isoformat()
-                ),
-            )
-        )
-
-        if (
-            query_result.error_code
-            != "0"
-        ):
-            raise RuntimeError(
-                "交易日历查询失败："
-                f"{query_result.error_msg}"
-            )
-
-        while (
-            query_result.error_code
-            == "0"
-            and query_result.next()
-        ):
-            row = (
-                query_result
-                .get_row_data()
-            )
-
-            # 返回字段通常为：
-            # calendar_date、
-            # is_trading_day。
-            if len(row) >= 2:
-                return row[1] == "1"
-
+    if frame is None or frame.empty:
         return False
 
-    finally:
-        bs.logout()
+    return any(
+        (
+            value.strftime("%Y-%m-%d")
+            if hasattr(value, "strftime")
+            else str(value)[:10]
+        )
+        == target_date.isoformat()
+        for value in frame["日期"]
+    )
 
 
 def run_module(
@@ -431,6 +411,58 @@ def run_module(
     )
 
 
+# 写入每日自动更新任务的前端展示进度。
+def write_daily_update_progress(
+    logger: logging.Logger,
+    current_step: int,
+    stage_label: str,
+    message: str,
+    status: str = "running",
+    failed_total: int = 0,
+) -> None:
+    """
+    写入每日自动更新任务的前端展示进度。
+    """
+
+    try:
+        checkpoint = load_checkpoint()
+        update_progress(
+            checkpoint,
+            status=status,
+            stage=(
+                "completed"
+                if status == "completed"
+                else "daily_update"
+            ),
+            stage_label=stage_label,
+            percent=round(
+                current_step
+                / DAILY_UPDATE_TOTAL_STEPS
+                * 100,
+                2,
+            ),
+            history_current=current_step,
+            history_total=DAILY_UPDATE_TOTAL_STEPS,
+            success_total=max(
+                current_step - failed_total,
+                0,
+            ),
+            failed_total=failed_total,
+            eta_seconds=(
+                0
+                if status == "completed"
+                else None
+            ),
+            message=message,
+        )
+
+    except Exception as error:
+        logger.warning(
+            "每日更新进度写入失败：%s",
+            error,
+        )
+
+
 def get_latest_review_date(
 ) -> date | None:
     """
@@ -522,6 +554,7 @@ def update_market_review_with_retry(
     )
 
 
+# 执行StockLab完整日终更新流程并同步前端进度。
 def run_daily_update(
     logger: logging.Logger,
     target_date: date,
@@ -530,99 +563,200 @@ def run_daily_update(
     执行StockLab完整日终更新流程。
     """
 
-    # 1. 更新全市场行情并生成市场复盘。
-    update_market_review_with_retry(
+    completed_steps = 0
+    write_daily_update_progress(
         logger=logger,
-        target_date=target_date,
+        current_step=completed_steps,
+        stage_label="每日更新启动",
+        message="每日自动更新任务已启动",
     )
 
-    # 2. 计算涨停、跌停及行业分布。
-    run_module(
-        logger,
-        "app.services.limit_review_service",
-    )
-
-    # 3. 计算连板及近10日涨停数据。
-    run_module(
-        logger,
-        "app.services.limit_history_service",
-    )
-
-    # 4. 补充全热点股票详细指标。
-    run_module(
-        logger,
-        (
-            "app.services."
-            "hot_stock_data_enrichment_service"
-        ),
-        arguments=(
-            "--sleep",
-            "0.35",
-        ),
-    )
-
-    # DeepSeek分析服务完成后，
-    # 在此处增加：
-    #
-    # run_module(
-    #     logger,
-    #     (
-    #         "app.services."
-    #         "market_ai_analysis_service"
-    #     ),
-    # )
-
-    # 5. 备份原有K线缓存。
-    CACHE_BACKUP_FILE.unlink(
-        missing_ok=True
-    )
-
-    if CACHE_FILE.exists():
-        CACHE_FILE.replace(
-            CACHE_BACKUP_FILE
-        )
-
-        logger.info(
-            "旧K线缓存已备份。"
-        )
-
-    # 6. 生成最新热点股票K线缓存。
     try:
+        # 1. 更新全市场行情并生成市场复盘。
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="更新行情和市场复盘",
+            message="正在更新全市场行情并生成市场复盘",
+        )
+        update_market_review_with_retry(
+            logger=logger,
+            target_date=target_date,
+        )
+        completed_steps = 1
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="行情和市场复盘完成",
+            message="全市场行情和市场复盘已更新",
+        )
+
+        # 2. 计算涨停、跌停及行业分布。
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="计算涨跌停分布",
+            message="正在计算涨停、跌停及行业分布",
+        )
+        run_module(
+            logger,
+            "app.services.limit_review_service",
+        )
+        completed_steps = 2
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="涨跌停分布完成",
+            message="涨停、跌停及行业分布已更新",
+        )
+
+        # 3. 计算连板及近10日涨停数据。
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="计算涨停历史",
+            message="正在计算连板及近10日涨停数据",
+        )
+        run_module(
+            logger,
+            "app.services.limit_history_service",
+        )
+        completed_steps = 3
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="涨停历史完成",
+            message="连板及近10日涨停数据已更新",
+        )
+
+        # 4. 补充全热点股票详细指标。
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="补全热点股票指标",
+            message="正在补充全热点股票详细指标",
+        )
         run_module(
             logger,
             (
                 "app.services."
-                "hot_stock_kline_service"
+                "hot_stock_data_enrichment_service"
+            ),
+            arguments=(
+                "--sleep",
+                "0.35",
             ),
         )
-
-    except Exception:
-        # 新缓存生成失败时恢复旧缓存，
-        # 避免前端完全没有K线数据。
-        CACHE_FILE.unlink(
-            missing_ok=True
+        completed_steps = 4
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="热点股票指标完成",
+            message="全热点股票详细指标已补充",
         )
 
-        if CACHE_BACKUP_FILE.exists():
-            CACHE_BACKUP_FILE.replace(
-                CACHE_FILE
-            )
+        # DeepSeek分析服务完成后，
+        # 在此处增加：
+        #
+        # run_module(
+        #     logger,
+        #     (
+        #         "app.services."
+        #         "market_ai_analysis_service"
+        #     ),
+        # )
 
-            logger.warning(
-                "新K线缓存生成失败，"
-                "已恢复上一份可用缓存。"
-            )
-
-        raise
-
-    else:
+        # 5. 备份原有K线缓存。
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="备份K线缓存",
+            message="正在备份原有热点股票K线缓存",
+        )
         CACHE_BACKUP_FILE.unlink(
             missing_ok=True
         )
 
-        logger.info(
-            "最新K线缓存生成成功。"
+        if CACHE_FILE.exists():
+            CACHE_FILE.replace(
+                CACHE_BACKUP_FILE
+            )
+
+            logger.info(
+                "旧K线缓存已备份。"
+            )
+        completed_steps = 5
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="K线缓存备份完成",
+            message="原有热点股票K线缓存已备份",
         )
+
+        # 6. 生成最新热点股票K线缓存。
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="生成K线缓存",
+            message="正在生成最新热点股票K线缓存",
+        )
+
+        try:
+            run_module(
+                logger,
+                (
+                    "app.services."
+                    "hot_stock_kline_service"
+                ),
+            )
+
+        except Exception:
+            # 新缓存生成失败时恢复旧缓存，
+            # 避免前端完全没有K线数据。
+            CACHE_FILE.unlink(
+                missing_ok=True
+            )
+
+            if CACHE_BACKUP_FILE.exists():
+                CACHE_BACKUP_FILE.replace(
+                    CACHE_FILE
+                )
+
+                logger.warning(
+                    "新K线缓存生成失败，"
+                    "已恢复上一份可用缓存。"
+                )
+
+            raise
+
+        else:
+            CACHE_BACKUP_FILE.unlink(
+                missing_ok=True
+            )
+
+            logger.info(
+                "最新K线缓存生成成功。"
+            )
+        completed_steps = 6
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="每日更新完成",
+            message="StockLab每日自动更新已完成",
+            status="completed",
+        )
+
+    except Exception as error:
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="每日更新失败",
+            message=str(error),
+            status="failed",
+            failed_total=1,
+        )
+
+        raise
 
 
 def build_argument_parser(

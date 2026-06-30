@@ -5,7 +5,12 @@
 # @Software: PyCharm
 
 # Python 标准库
-from datetime import date, datetime
+import json
+from datetime import (
+    date,
+    datetime,
+    timedelta,
+)
 from pathlib import Path
 from threading import Lock
 
@@ -48,7 +53,7 @@ from app.services.hot_stock_kline_service import (
 from app.services.hot_stock_data_enrichment_service import (
     clean_company_text,
     fetch_with_retry,
-    load_ths_company_profile,
+    load_eastmoney_company_profile,
     should_refresh_company_profile,
 )
 from app.services.market_review_service import (
@@ -58,6 +63,11 @@ from app.services.market_review_service import (
 
 # 当前 app 文件夹的绝对路径
 BASE_DIR = Path(__file__).resolve().parent
+EASTMONEY_UPDATE_CHECKPOINT_FILE = (
+    BASE_DIR.parent
+    / "data"
+    / "eastmoney_full_update_checkpoint.json"
+)
 
 hot_stock_kline_request_lock = Lock()
 
@@ -144,12 +154,12 @@ def enrich_company_profiles_for_market_rows(
 
         company_profile_data = fetch_with_retry(
             label=(
-                "同花顺公司资料 "
+                "东方财富公司资料 "
                 f"{review.code}"
             ),
             callback=(
                 lambda current_code=review.code:
-                load_ths_company_profile(
+                load_eastmoney_company_profile(
                     current_code
                 )
             ),
@@ -415,6 +425,256 @@ async def health_check():
         "status": "ok",
         "message": "StockLab is running",
         "version": "0.4.0",
+    }
+
+
+# 返回东方财富全量更新任务的实时进度和心跳。
+@app.get("/api/tasks/eastmoney-update")
+async def get_eastmoney_update_progress():
+    """返回东方财富全量更新任务的实时进度和心跳。"""
+
+    if not (
+        EASTMONEY_UPDATE_CHECKPOINT_FILE
+        .exists()
+    ):
+        return {
+            "status": "idle",
+            "stage": "idle",
+            "stage_label": "尚未启动",
+            "percent": 0.0,
+            "current": 0,
+            "total": 0,
+            "stalled": False,
+            "message": (
+                "东方财富全量更新任务尚未启动"
+            ),
+        }
+
+    try:
+        checkpoint = json.loads(
+            EASTMONEY_UPDATE_CHECKPOINT_FILE
+            .read_text(
+                encoding="utf-8"
+            )
+        )
+    except (
+        OSError,
+        json.JSONDecodeError,
+    ) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="更新任务进度文件暂时不可读。",
+        ) from error
+
+    stage = str(
+        checkpoint.get(
+            "stage",
+            "initializing",
+        )
+    )
+
+    if stage == "history":
+        current = int(
+            checkpoint.get(
+                "history_current",
+                checkpoint.get(
+                    "history_offset",
+                    0,
+                ),
+            )
+        )
+        total = int(
+            checkpoint.get(
+                "history_total",
+                checkpoint.get(
+                    "master_result",
+                    {},
+                ).get(
+                    "source_total",
+                    0,
+                ),
+            )
+        )
+    elif stage == "profiles":
+        current = int(
+            checkpoint.get(
+                "profile_current",
+                checkpoint.get(
+                    "profile_offset",
+                    0,
+                ),
+            )
+        )
+        total = int(
+            checkpoint.get(
+                "profile_total",
+                0,
+            )
+        )
+    else:
+        current = int(
+            checkpoint.get(
+                "history_current",
+                checkpoint.get(
+                    "history_offset",
+                    0,
+                ),
+            )
+        )
+        total = int(
+            checkpoint.get(
+                "history_total",
+                checkpoint.get(
+                    "master_result",
+                    {},
+                ).get(
+                    "source_total",
+                    0,
+                ),
+            )
+        )
+
+    percent = float(
+        checkpoint.get(
+            "percent",
+            (
+                round(
+                    current / total * 100,
+                    2,
+                )
+                if total
+                else 0.0
+            ),
+        )
+    )
+    heartbeat_text = checkpoint.get(
+        "heartbeat_at"
+    )
+    heartbeat_age_seconds = None
+
+    if heartbeat_text:
+        try:
+            heartbeat_time = (
+                datetime.fromisoformat(
+                    heartbeat_text
+                )
+            )
+            heartbeat_age_seconds = max(
+                int(
+                    (
+                        datetime.now()
+                        - heartbeat_time
+                    ).total_seconds()
+                ),
+                0,
+            )
+        except ValueError:
+            heartbeat_age_seconds = None
+
+    status = str(
+        checkpoint.get(
+            "status",
+            (
+                "completed"
+                if checkpoint.get(
+                    "completed"
+                )
+                else "running"
+            ),
+        )
+    )
+    stalled = (
+        status == "running"
+        and (
+            heartbeat_age_seconds is None
+            or heartbeat_age_seconds > 120
+        )
+    )
+    eta_seconds = checkpoint.get(
+        "eta_seconds"
+    )
+    estimated_completion = None
+
+    if (
+        isinstance(
+            eta_seconds,
+            (
+                int,
+                float,
+            ),
+        )
+        and eta_seconds >= 0
+    ):
+        estimated_completion = (
+            datetime.now()
+            + timedelta(
+                seconds=float(
+                    eta_seconds
+                )
+            )
+        ).isoformat(
+            sep=" ",
+            timespec="seconds",
+        )
+
+    return {
+        "status": (
+            "stalled"
+            if stalled
+            else status
+        ),
+        "stage": stage,
+        "stage_label":
+            checkpoint.get(
+                "stage_label",
+                "更新任务",
+            ),
+        "percent":
+            max(
+                0.0,
+                min(percent, 100.0),
+            ),
+        "current": current,
+        "total": total,
+        "success_total":
+            int(
+                checkpoint.get(
+                    "success_total",
+                    0,
+                )
+            ),
+        "failed_total":
+            int(
+                checkpoint.get(
+                    "failed_total",
+                    0,
+                )
+            ),
+        "current_code":
+            checkpoint.get(
+                "current_code"
+            ),
+        "current_name":
+            checkpoint.get(
+                "current_name"
+            ),
+        "heartbeat_at":
+            heartbeat_text,
+        "heartbeat_age_seconds":
+            heartbeat_age_seconds,
+        "stalled": stalled,
+        "eta_seconds": eta_seconds,
+        "estimated_completion":
+            estimated_completion,
+        "message":
+            checkpoint.get(
+                "message",
+                "",
+            ),
+        "error_type":
+            checkpoint.get(
+                "error_type"
+            ),
     }
 
 
@@ -733,7 +993,8 @@ async def dashboard_charts():
     }
 
 
-@ app.get("/api/dashboard/advanced-charts")
+# 返回首页第二组高级图表数据
+@app.get("/api/dashboard/advanced-charts")
 async def dashboard_advanced_charts():
     """
     首页第二组图表数据。

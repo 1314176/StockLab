@@ -7,12 +7,12 @@
 
     <title>{{ page_title }} - {{ system_name }}</title>
 
-    <link rel="stylesheet" href="/static/css/style.css?v=0.7.5">
+    <link rel="stylesheet" href="/static/css/style.css?v=0.7.6">
 
     <!-- Apache ECharts -->
     <script defer src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
     <script defer src="/static/js/charts.js?v=0.5.4"></script>
-    <script defer src="/static/js/app.js?v=0.9.4"></script>
+    <script defer src="/static/js/app.js?v=0.9.5"></script>
 
 
 
@@ -46,6 +46,76 @@
                 </span>
             </div>
         </header>
+
+        <!-- 东方财富全量更新实时进度 -->
+        <section
+            id="eastmoney-update-panel"
+            class="eastmoney-update-panel"
+            aria-live="polite"
+        >
+            <div class="eastmoney-update-heading">
+                <div>
+                    <p class="section-eyebrow">
+                        EASTMONEY DATA UPDATE
+                    </p>
+
+                    <h2>东方财富数据更新</h2>
+                </div>
+
+                <span
+                    id="eastmoney-update-status"
+                    class="eastmoney-update-status is-loading"
+                >
+                    正在读取任务状态
+                </span>
+            </div>
+
+            <div class="eastmoney-update-progress-row">
+                <div
+                    id="eastmoney-update-progress-track"
+                    class="eastmoney-update-progress-track"
+                    role="progressbar"
+                    aria-label="东方财富数据更新进度"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow="0"
+                >
+                    <span
+                        id="eastmoney-update-progress-bar"
+                        class="eastmoney-update-progress-bar"
+                    ></span>
+                </div>
+
+                <strong id="eastmoney-update-percent">
+                    0.00%
+                </strong>
+            </div>
+
+            <div class="eastmoney-update-details">
+                <span id="eastmoney-update-stage">
+                    初始化
+                </span>
+
+                <span id="eastmoney-update-count">
+                    0 / 0
+                </span>
+
+                <span id="eastmoney-update-eta">
+                    正在计算剩余时间
+                </span>
+
+                <span id="eastmoney-update-heartbeat">
+                    等待任务心跳
+                </span>
+            </div>
+
+            <p
+                id="eastmoney-update-message"
+                class="eastmoney-update-message"
+            >
+                正在连接更新任务……
+            </p>
+        </section>
 
         <!-- 实时行情栏 -->
         <section class="ticker-strip">

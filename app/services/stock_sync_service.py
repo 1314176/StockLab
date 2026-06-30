@@ -34,16 +34,6 @@ EASTMONEY_REQUIRED_COLUMNS = {
 }
 
 
-# 新浪行情接口提供的基础字段。
-SINA_REQUIRED_COLUMNS = {
-    "代码",
-    "名称",
-    "最新价",
-    "涨跌幅",
-    "成交量",
-    "成交额",
-}
-
 def configure_direct_network() -> None:
     """
     股票行情同步使用直连网络。
@@ -128,7 +118,7 @@ def normalize_stock_code(value: Any) -> str:
 
     code = str(value).strip().lower()
 
-    # 去除新浪接口中的交易所前缀。
+    # 兼容带交易所前缀的股票代码。
     for prefix in (
         "sh",
         "sz",
@@ -274,82 +264,6 @@ def normalize_market_data(
         )
 
         # 股票代码或名称为空时跳过。
-        if (
-            not stock_record["code"]
-            or not stock_record["name"]
-        ):
-            continue
-
-        stock_records.append(
-            stock_record
-        )
-
-    return stock_records
-
-def normalize_sina_market_data(
-    market_data: pd.DataFrame,
-) -> list[dict[str, Any]]:
-    """
-    整理新浪沪深京实时行情。
-
-    只保留 sh 开头的上海股票
-    和 sz 开头的深圳股票。
-    """
-
-    validate_market_columns(
-        market_data=market_data,
-        market_name="新浪沪深京",
-        required_columns=SINA_REQUIRED_COLUMNS,
-    )
-
-    # 复制数据，避免修改 AKShare 返回的原始对象。
-    clean_data = market_data.copy()
-
-    # 将代码统一转换成小写字符串，
-    # 同时清理两侧空格。
-    clean_data["_clean_code"] = (
-        clean_data["代码"]
-        .astype(str)
-        .str.strip()
-        .str.lower()
-    )
-
-    # 只保留上海和深圳股票。
-    market_mask = clean_data[
-        "_clean_code"
-    ].str.startswith(
-        (
-            "sh",
-            "sz",
-        )
-    )
-
-    clean_data = clean_data.loc[
-        market_mask
-    ].copy()
-
-    print(
-        "新浪数据中的沪深股票数量：",
-        len(clean_data),
-    )
-
-    stock_records: list[
-        dict[str, Any]
-    ] = []
-
-    for _, row in clean_data.iterrows():
-        raw_code = row["_clean_code"]
-
-        if raw_code.startswith("sh"):
-            exchange = "SH"
-        else:
-            exchange = "SZ"
-
-        stock_record = build_stock_record(
-            row=row,
-            exchange=exchange,
-        )
-
         if (
             not stock_record["code"]
             or not stock_record["name"]
@@ -513,105 +427,74 @@ def sync_stock_records_to_database(
     finally:
         database_session.close()
 
+# 仅从东方财富获取沪市和深市全部A股实时行情。
 def fetch_all_market_stocks() -> list[dict[str, Any]]:
     """
     获取沪市、深市全部 A 股实时行情。
 
-    优先使用东方财富接口。
-    东方财富连接失败时，
-    自动切换到新浪行情接口。
+    东方财富请求失败时直接报错，
+    不再回退到其他数据源。
     """
 
     configure_direct_network()
 
-    try:
-        print(
-            "优先尝试东方财富行情接口……"
+    print(
+        "正在使用东方财富行情接口……"
+    )
+
+    print("正在获取沪市 A 股行情……")
+
+    shanghai_data = (
+        ak.stock_sh_a_spot_em()
+    )
+
+    print(
+        "沪市原始数据数量：",
+        len(shanghai_data),
+    )
+
+    print("正在获取深市 A 股行情……")
+
+    shenzhen_data = (
+        ak.stock_sz_a_spot_em()
+    )
+
+    print(
+        "深市原始数据数量：",
+        len(shenzhen_data),
+    )
+
+    shanghai_records = (
+        normalize_market_data(
+            market_data=shanghai_data,
+            exchange="SH",
+            market_name="沪市",
+            required_columns=(
+                EASTMONEY_REQUIRED_COLUMNS
+            ),
         )
+    )
 
-        print("正在获取沪市 A 股行情……")
-
-        shanghai_data = (
-            ak.stock_sh_a_spot_em()
+    shenzhen_records = (
+        normalize_market_data(
+            market_data=shenzhen_data,
+            exchange="SZ",
+            market_name="深市",
+            required_columns=(
+                EASTMONEY_REQUIRED_COLUMNS
+            ),
         )
+    )
 
-        print(
-            "沪市原始数据数量：",
-            len(shanghai_data),
-        )
-
-        print("正在获取深市 A 股行情……")
-
-        shenzhen_data = (
-            ak.stock_sz_a_spot_em()
-        )
-
-        print(
-            "深市原始数据数量：",
-            len(shenzhen_data),
-        )
-
-        shanghai_records = (
-            normalize_market_data(
-                market_data=shanghai_data,
-                exchange="SH",
-                market_name="沪市",
-                required_columns=(
-                    EASTMONEY_REQUIRED_COLUMNS
-                ),
-            )
-        )
-
-        shenzhen_records = (
-            normalize_market_data(
-                market_data=shenzhen_data,
-                exchange="SZ",
-                market_name="深市",
-                required_columns=(
-                    EASTMONEY_REQUIRED_COLUMNS
-                ),
-            )
-        )
-
-        all_records = (
-            shanghai_records
-            + shenzhen_records
-        )
-
-        data_source = "东方财富"
-
-    except Exception as error:
-        print()
-        print(
-            "东方财富接口调用失败：",
-            type(error).__name__,
-        )
-
-        print(
-            "自动切换到新浪行情接口……"
-        )
-
-        sina_data = (
-            ak.stock_zh_a_spot()
-        )
-
-        print(
-            "新浪沪深京原始数据数量：",
-            len(sina_data),
-        )
-
-        all_records = (
-            normalize_sina_market_data(
-                market_data=sina_data,
-            )
-        )
-
-        data_source = "新浪财经"
+    all_records = (
+        shanghai_records
+        + shenzhen_records
+    )
 
     print()
     print(
         "本次使用的数据源：",
-        data_source,
+        "东方财富",
     )
 
     print(

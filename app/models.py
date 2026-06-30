@@ -608,7 +608,7 @@ class StockDailyBar(Base):
         nullable=True,
     )
 
-    # 成交量，BaoStock原始单位。
+    # 成交量，东方财富原始单位：手。
     volume: Mapped[float | None] = mapped_column(
         Float,
         nullable=True,

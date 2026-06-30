@@ -7,6 +7,9 @@ const stockApiUrl =
 const stockIndustryApiUrl =
     "/api/stocks/industries";
 
+const eastmoneyUpdateProgressApiUrl =
+    "/api/tasks/eastmoney-update";
+
 const marketReviewApiUrl =
     "/api/market-review/today";
 
@@ -295,72 +298,140 @@ function renderStockTable(items) {
         return;
     }
 
-    tableBody.innerHTML = items.map(
-        (stock) => {
-            const changeClass =
-                stock.change_percent >= 0
-                    ? "stock-change-up"
-                    : "stock-change-down";
+    tableBody.textContent = "";
 
-            const recommendationClass =
+    items.forEach((stock) => {
+        const row = document.createElement(
+            "tr"
+        );
+
+        const stockCell = document.createElement(
+            "td"
+        );
+
+        const stockCellMain = document.createElement(
+            "div"
+        );
+
+        stockCellMain.className =
+            "stock-cell-main";
+
+        const stockName = document.createElement(
+            "strong"
+        );
+
+        stockName.textContent =
+            stock.name || "--";
+
+        const stockCode = document.createElement(
+            "span"
+        );
+
+        stockCode.className =
+            "stock-code";
+
+        stockCode.textContent =
+            stock.code || "--";
+
+        stockCellMain.append(
+            stockName,
+            stockCode
+        );
+
+        stockCell.appendChild(
+            stockCellMain
+        );
+
+        const industryCell = document.createElement(
+            "td"
+        );
+
+        industryCell.textContent =
+            stock.industry || "--";
+
+        const priceCell = document.createElement(
+            "td"
+        );
+
+        priceCell.className =
+            "stock-price";
+
+        priceCell.textContent =
+            `¥${formatPrice(stock.price)}`;
+
+        const changeCell = document.createElement(
+            "td"
+        );
+
+        changeCell.className =
+            stock.change_percent >= 0
+                ? "stock-change-up"
+                : "stock-change-down";
+
+        changeCell.textContent =
+            formatChangePercent(
+                stock.change_percent
+            );
+
+        const costCell = document.createElement(
+            "td"
+        );
+
+        costCell.className =
+            "stock-cost";
+
+        costCell.textContent =
+            `¥${formatNumber(stock.cost_100)}`;
+
+        const benefitCell = document.createElement(
+            "td"
+        );
+
+        benefitCell.className =
+            "stock-benefit-value";
+
+        benefitCell.textContent =
+            `¥${formatNumber(stock.benefit_value)}`;
+
+        const recommendationCell =
+            document.createElement(
+                "td"
+            );
+
+        const recommendationBadge =
+            document.createElement(
+                "span"
+            );
+
+        recommendationBadge.className =
+            [
+                "stock-recommendation-badge",
                 getRecommendationClass(
                     stock.recommendation
-                );
+                )
+            ].join(" ");
 
-            return `
-                <tr>
-                    <td>
-                        <div class="stock-cell-main">
-                            <strong>
-                                ${stock.name}
-                            </strong>
+        recommendationBadge.textContent =
+            stock.recommendation || "--";
 
-                            <span class="stock-code">
-                                ${stock.code}
-                            </span>
-                        </div>
-                    </td>
+        recommendationCell.appendChild(
+            recommendationBadge
+        );
 
-                    <td>
-                        ${stock.industry}
-                    </td>
+        row.append(
+            stockCell,
+            industryCell,
+            priceCell,
+            changeCell,
+            costCell,
+            benefitCell,
+            recommendationCell
+        );
 
-                    <td class="stock-price">
-                        ¥${formatPrice(stock.price)}
-                    </td>
-
-                    <td class="${changeClass}">
-                        ${formatChangePercent(
-                            stock.change_percent
-                        )}
-                    </td>
-
-                    <td class="stock-cost">
-                        ¥${formatNumber(
-                            stock.cost_100
-                        )}
-                    </td>
-
-                    <td class="stock-benefit-value">
-                        ¥${formatNumber(
-                            stock.benefit_value
-                        )}
-                    </td>
-
-                    <td>
-                        <span
-                            class="
-                                stock-recommendation-badge
-                                ${recommendationClass}
-                            "
-                        >
-                            ${stock.recommendation}
-                        </span>
-                    </td>
-                </tr>
-            `;
-        }
-    ).join("");
+        tableBody.appendChild(
+            row
+        );
+    });
 }
 
 // 结果数量
@@ -5650,6 +5721,208 @@ function enableTickerDragScroll() {
     );
 }
 
+// 格式化数据更新任务的预计剩余时间。
+function formatUpdateDuration(
+    seconds
+) {
+    const value = Number(seconds);
+
+    if (
+        !Number.isFinite(value)
+        || value < 0
+    ) {
+        return "正在计算剩余时间";
+    }
+
+    if (value < 60) {
+        return `预计剩余 ${Math.ceil(value)} 秒`;
+    }
+
+    const totalMinutes = Math.ceil(
+        value / 60
+    );
+    const hours = Math.floor(
+        totalMinutes / 60
+    );
+    const minutes = (
+        totalMinutes % 60
+    );
+
+    if (hours > 0) {
+        return (
+            `预计剩余 ${hours} 小时`
+            + (
+                minutes > 0
+                    ? ` ${minutes} 分钟`
+                    : ""
+            )
+        );
+    }
+
+    return `预计剩余 ${minutes} 分钟`;
+}
+
+
+// 渲染东方财富全量更新任务状态。
+function renderEastmoneyUpdateProgress(
+    data
+) {
+    const panel = document.getElementById(
+        "eastmoney-update-panel"
+    );
+
+    if (!panel) {
+        return;
+    }
+
+    const statusElement =
+        document.getElementById(
+            "eastmoney-update-status"
+        );
+    const trackElement =
+        document.getElementById(
+            "eastmoney-update-progress-track"
+        );
+    const barElement =
+        document.getElementById(
+            "eastmoney-update-progress-bar"
+        );
+    const percentElement =
+        document.getElementById(
+            "eastmoney-update-percent"
+        );
+    const stageElement =
+        document.getElementById(
+            "eastmoney-update-stage"
+        );
+    const countElement =
+        document.getElementById(
+            "eastmoney-update-count"
+        );
+    const etaElement =
+        document.getElementById(
+            "eastmoney-update-eta"
+        );
+    const heartbeatElement =
+        document.getElementById(
+            "eastmoney-update-heartbeat"
+        );
+    const messageElement =
+        document.getElementById(
+            "eastmoney-update-message"
+        );
+    const percent = Math.max(
+        0,
+        Math.min(
+            Number(data.percent) || 0,
+            100
+        )
+    );
+    const statusTextMap = {
+        idle: "尚未启动",
+        running: "正常运行",
+        completed: "更新完成",
+        failed: "更新失败",
+        stalled: "心跳超时，可能卡住"
+    };
+
+    statusElement.textContent =
+        statusTextMap[data.status]
+        || "状态未知";
+
+    statusElement.className = [
+        "eastmoney-update-status",
+        `is-${data.status || "loading"}`
+    ].join(" ");
+
+    barElement.style.width =
+        `${percent.toFixed(2)}%`;
+
+    percentElement.textContent =
+        `${percent.toFixed(2)}%`;
+
+    trackElement.setAttribute(
+        "aria-valuenow",
+        percent.toFixed(2)
+    );
+
+    stageElement.textContent =
+        `阶段：${data.stage_label || "--"}`;
+
+    countElement.textContent = (
+        `${data.current || 0}`
+        + ` / ${data.total || 0}`
+        + ` · 成功 ${data.success_total || 0}`
+        + ` · 失败 ${data.failed_total || 0}`
+    );
+
+    etaElement.textContent = (
+        data.status === "completed"
+            ? "已全部完成"
+            : formatUpdateDuration(
+                data.eta_seconds
+            )
+    );
+
+    const heartbeatAge = Number(
+        data.heartbeat_age_seconds
+    );
+
+    heartbeatElement.textContent = (
+        Number.isFinite(heartbeatAge)
+            ? `最近心跳：${heartbeatAge} 秒前`
+            : "最近心跳：暂无"
+    );
+
+    messageElement.textContent = (
+        data.stalled
+            ? (
+                "任务超过120秒没有心跳，"
+                + "可能已经卡住，请检查后台任务。"
+            )
+            : (
+                data.message
+                || "正在等待任务状态"
+            )
+    );
+}
+
+
+// 每两秒读取一次东方财富更新任务进度。
+async function loadEastmoneyUpdateProgress() {
+    try {
+        const response = await fetch(
+            eastmoneyUpdateProgressApiUrl,
+            {
+                cache: "no-store"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `HTTP ${response.status}`
+            );
+        }
+
+        renderEastmoneyUpdateProgress(
+            await response.json()
+        );
+    } catch (error) {
+        renderEastmoneyUpdateProgress(
+            {
+                status: "stalled",
+                stage_label: "状态读取失败",
+                percent: 0,
+                current: 0,
+                total: 0,
+                stalled: true,
+                message: String(error)
+            }
+        );
+    }
+}
+
+
 /*
  * 初始化页面交互。
  */
@@ -5665,6 +5938,8 @@ loadDashboardSummary();
 loadTodayMarketReview();
 
 loadStockIndustries();
+
+loadEastmoneyUpdateProgress();
 
 // 调用事件绑定函数
 bindMarketTurnoverModalEvents();
@@ -5693,6 +5968,11 @@ loadStocks();
 setInterval(
     loadDashboardSummary,
     30000
+);
+
+setInterval(
+    loadEastmoneyUpdateProgress,
+    2000
 );
 
 

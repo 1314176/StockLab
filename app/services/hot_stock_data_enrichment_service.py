@@ -128,67 +128,6 @@ def safe_float(
     return number
 
 
-def parse_chinese_amount(
-    value: Any,
-) -> float | None:
-    """
-    将同花顺金额转换为元。
-
-    示例：
-    1.48亿 -> 148000000
-    7588.54万 -> 75885400
-    -571.77万 -> -5717700
-    """
-
-    if value is None:
-        return None
-
-    if isinstance(
-        value,
-        (
-            int,
-            float,
-        ),
-    ):
-        return safe_float(value)
-
-    text = (
-        str(value)
-        .strip()
-        .replace(",", "")
-        .replace("元", "")
-    )
-
-    if text.lower() in {
-        "",
-        "-",
-        "--",
-        "nan",
-        "none",
-    }:
-        return None
-
-    multiplier = 1.0
-
-    if text.endswith("亿"):
-        multiplier = 100_000_000.0
-        text = text[:-1]
-
-    elif text.endswith("万"):
-        multiplier = 10_000.0
-        text = text[:-1]
-
-    elif text.endswith("千"):
-        multiplier = 1_000.0
-        text = text[:-1]
-
-    number = safe_float(text)
-
-    if number is None:
-        return None
-
-    return number * multiplier
-
 ## 增加公司资料文本清洗函数
 def clean_company_text(
     value: Any,
@@ -221,13 +160,14 @@ def clean_company_text(
 
     return text or None
 
+# 将外部股票代码统一为六位数字字符串。
 def normalize_stock_code(
     value: Any,
 ) -> str:
     """
     统一股票代码为六位字符串。
 
-    同花顺有时会把000001返回为整数1。
+    兼容股票代码被数据表转换为整数的情况。
     """
 
     text = str(value).strip()
@@ -309,20 +249,25 @@ def should_refresh_company_profile(
 
     return checked_at <= refresh_before
 
-## 增加公司资料抓取函数
-def load_ths_company_profile(
+# 从东方财富主营构成中获取公司业务和产品资料。
+def load_eastmoney_company_profile(
     code: str,
 ) -> dict[str, str | None] | None:
     """
-    从同花顺主营介绍中获取公司资料。
+    从东方财富主营构成中获取公司资料。
 
     返回：
     1. 主营业务
     2. 主要产品及服务
     """
 
-    frame = ak.stock_zyjs_ths(
-        symbol=code
+    market_prefix = (
+        "SH"
+        if get_market_name(code) == "sh"
+        else "SZ"
+    )
+    frame = ak.stock_zygc_em(
+        symbol=f"{market_prefix}{code}"
     )
 
     if (
@@ -331,41 +276,71 @@ def load_ths_company_profile(
     ):
         return None
 
-    row = frame.iloc[0]
+    date_column = "报告日期"
+
+    if date_column in frame.columns:
+        latest_report_date = (
+            frame[date_column].max()
+        )
+        frame = frame[
+            frame[date_column]
+            == latest_report_date
+        ].copy()
+
+    if "主营收入" in frame.columns:
+        frame = frame.sort_values(
+            by="主营收入",
+            ascending=False,
+            na_position="last",
+        )
+
+    business_items: list[str] = []
+    product_items: list[str] = []
+
+    for _, row in frame.iterrows():
+        item_name = clean_company_text(
+            row.get("主营构成")
+        )
+
+        if not item_name:
+            continue
+
+        classification_type = str(
+            row.get("分类类型") or ""
+        ).strip()
+
+        if (
+            "行业" in classification_type
+            and item_name
+            not in business_items
+        ):
+            business_items.append(
+                item_name
+            )
+
+        if (
+            "产品" in classification_type
+            and item_name
+            not in product_items
+        ):
+            product_items.append(
+                item_name
+            )
 
     main_business = (
-        clean_company_text(
-            row.get("主营业务")
+        "主营行业构成："
+        + "、".join(
+            business_items[:10]
         )
+        if business_items
+        else None
     )
-
-    product_type = (
-        clean_company_text(
-            row.get("产品类型")
-        )
-    )
-
-    product_name = (
-        clean_company_text(
-            row.get("产品名称")
-        )
-    )
-
-    product_parts: list[str] = []
-
-    if product_type:
-        product_parts.append(
-            f"产品类型：{product_type}"
-        )
-
-    if product_name:
-        product_parts.append(
-            f"产品名称：{product_name}"
-        )
-
     main_products = (
-        "；".join(product_parts)
-        if product_parts
+        "主要产品及服务："
+        + "、".join(
+            product_items[:20]
+        )
+        if product_items
         else None
     )
 
@@ -562,65 +537,6 @@ def load_eastmoney_spot_map(
             "total_market_value":
                 safe_float(
                     row.get("总市值")
-                ),
-        }
-
-    return result
-
-
-def load_ths_fund_flow_map(
-) -> dict[str, dict[str, float | None]]:
-    """
-    同花顺全市场资金流。
-
-    备用数据源：
-    最新价、涨跌幅、换手率、
-    成交额、资金净额。
-    """
-
-    frame = (
-        ak.stock_fund_flow_individual(
-            symbol="即时"
-        )
-    )
-
-    result: dict[
-        str,
-        dict[str, float | None],
-    ] = {}
-
-    for _, row in frame.iterrows():
-        code = normalize_stock_code(
-            row.get("股票代码")
-        )
-
-        if not code:
-            continue
-
-        result[code] = {
-            "latest_price":
-                safe_float(
-                    row.get("最新价")
-                ),
-
-            "change_percent":
-                safe_float(
-                    row.get("涨跌幅")
-                ),
-
-            "turnover_rate":
-                safe_float(
-                    row.get("换手率")
-                ),
-
-            "amount":
-                parse_chinese_amount(
-                    row.get("成交额")
-                ),
-
-            "main_net_inflow":
-                parse_chinese_amount(
-                    row.get("净额")
                 ),
         }
 
@@ -1108,6 +1024,7 @@ def assign_when_available(
     return True
 
 
+# 仅使用东方财富及其本地派生数据补全热点股票。
 def enrich_hot_stock_data(
     stock_limit: int | None = None,
     request_sleep: float = 0.35,
@@ -1115,10 +1032,9 @@ def enrich_hot_stock_data(
     """
     补全最新交易日热点股票数据。
 
-    数据源顺序：
+    数据源：
     1. 东方财富
-    2. 同花顺
-    3. 本地历史日线
+    2. 东方财富历史日线生成的本地指标
     """
 
     database_session = SessionLocal()
@@ -1235,48 +1151,8 @@ def enrich_hot_stock_data(
         else:
             print(
                 "东方财富行情不可用，"
-                "后续自动使用同花顺和本地数据。"
+                "本轮仅保留已有数据和本地派生指标。"
             )
-
-        ths_map: dict[
-            str,
-            dict[str, float | None],
-        ] | None = None
-
-        def ensure_ths_map():
-            nonlocal ths_map
-
-            if ths_map is not None:
-                return ths_map
-
-            print()
-            print(
-                "正在加载同花顺备用资金流……"
-            )
-
-            loaded_map = fetch_with_retry(
-                label="同花顺资金流",
-                callback=(
-                    load_ths_fund_flow_map
-                ),
-                attempts=2,
-            )
-
-            ths_map = (
-                loaded_map
-                if isinstance(
-                    loaded_map,
-                    dict,
-                )
-                else {}
-            )
-
-            print(
-                "同花顺备用记录数量：",
-                len(ths_map),
-            )
-
-            return ths_map
 
         source_counts = defaultdict(int)
         field_counts = defaultdict(int)
@@ -1370,12 +1246,12 @@ def enrich_hot_stock_data(
                         company_profile_data = (
                             fetch_with_retry(
                                 label=(
-                                    "同花顺公司资料 "
+                                    "东方财富公司资料 "
                                     f"{code}"
                                 ),
                                 callback=(
                                     lambda current_code=code:
-                                    load_ths_company_profile(
+                                    load_eastmoney_company_profile(
                                         current_code
                                     )
                                 ),
@@ -1458,7 +1334,7 @@ def enrich_hot_stock_data(
                                 ] += 1
 
                                 source_counts[
-                                    "ths_company_profile"
+                                    "eastmoney_company_profile"
                                 ] += 1
 
                                 print(
@@ -1518,22 +1394,6 @@ def enrich_hot_stock_data(
                         "eastmoney_spot"
                     ] += 1
 
-                else:
-                    fallback_map = (
-                        ensure_ths_map()
-                    )
-
-                    spot_data = (
-                        fallback_map.get(
-                            code
-                        )
-                    )
-
-                    if spot_data:
-                        source_counts[
-                            "ths_spot_fallback"
-                        ] += 1
-
                 if spot_data:
                     for field_name in (
                         "latest_price",
@@ -1588,7 +1448,7 @@ def enrich_hot_stock_data(
                         ] += 1
 
                 # 主力净流入：
-                # 东方财富优先，同花顺备用。
+                # 主力净流入仅使用东方财富。
                 fund_data = None
 
                 if eastmoney_fund_enabled:
@@ -1623,24 +1483,8 @@ def enrich_hot_stock_data(
 
                             print(
                                 "东方财富资金流连续失败3次，"
-                                "本轮剩余股票改用同花顺。"
+                                "本轮停止资金流请求并保留已有值。"
                             )
-
-                if not fund_data:
-                    fallback_map = (
-                        ensure_ths_map()
-                    )
-
-                    fund_data = (
-                        fallback_map.get(
-                            code
-                        )
-                    )
-
-                    if fund_data:
-                        source_counts[
-                            "ths_fund_fallback"
-                        ] += 1
 
                 if fund_data:
                     if assign_when_available(
