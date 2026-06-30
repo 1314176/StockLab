@@ -1,0 +1,52 @@
+@import url("./style.css");
+
+.theme-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 18px;
+    padding: 5px;
+    border: 1px solid var(--theme-switcher-border);
+    border-radius: 999px;
+    background: var(--theme-switcher-bg);
+}
+
+.theme-switcher-button {
+    min-width: 76px;
+    border: 0;
+    border-radius: 999px;
+    padding: 8px 14px;
+    color: var(--theme-switcher-text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    background: transparent;
+    transition:
+        color 0.2s ease,
+        background 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.theme-switcher-button:hover,
+.theme-switcher-button:focus-visible {
+    color: var(--theme-switcher-active-text);
+    outline: none;
+    background: var(--theme-switcher-hover-bg);
+}
+
+.theme-switcher-button.is-active {
+    color: var(--theme-switcher-active-text);
+    background: var(--theme-switcher-active-bg);
+    box-shadow: var(--theme-switcher-active-shadow);
+}
+
+@media (max-width: 720px) {
+    .theme-switcher {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .theme-switcher-button {
+        flex: 1;
+    }
+}
