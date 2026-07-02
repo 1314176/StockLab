@@ -1,0 +1,15 @@
+body[data-theme="tech"] {
+    --theme-switcher-bg: rgba(8, 19, 42, 0.68);
+    --theme-switcher-border: rgba(68, 221, 255, 0.28);
+    --theme-switcher-text: var(--muted);
+    --theme-switcher-hover-bg: rgba(68, 221, 255, 0.12);
+    --theme-switcher-active-bg:
+        linear-gradient(
+            135deg,
+            rgba(68, 221, 255, 0.2),
+            rgba(60, 240, 168, 0.16)
+        );
+    --theme-switcher-active-text: var(--text);
+    --theme-switcher-active-shadow:
+        0 0 18px rgba(68, 221, 255, 0.22);
+}

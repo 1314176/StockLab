@@ -25,6 +25,9 @@ logs/
 data/historical_market_failures.json
 data/*_daily.csv
 data/.daily_update.lock
+data/.daily_update_scheduler.lock
+data/daily_update_scheduler_state.json
+data/daily_update_validation.json
 data/hot_stock_klines.json.bak
 data/eastmoney_full_update_checkpoint.json
 
@@ -35,6 +38,9 @@ data/eastmoney_full_update_checkpoint.json
 
 # 本地项目启动及数据库更新命令
 /命令 - 项目启动以及数据库更新.txt
+
+# ChatGPT 上下文导出结果
+/_chatgpt_context.md
 
 # 本地及生产环境变量文件
 .env

@@ -46,9 +46,17 @@ from app.services.deepseek_analysis_service import (
     analyze_market_turnover,
 )
 from app.services.hot_stock_kline_service import (
+    HOT_KLINE_COVERAGE_VERSION,
     HOT_KLINE_SECTOR_LIMIT,
     build_hot_stock_kline_payload,
     load_hot_stock_kline_cache,
+)
+from app.services.hot_stock_selection_service import (
+    HOT_STOCK_DISPLAY_LIMIT_PER_SECTOR,
+    HOT_STOCK_MAX_PRICE,
+    HOT_STOCK_SECTOR_LIMIT,
+    HOT_STOCK_SELECTION_VERSION,
+    select_ranked_hot_stocks_by_sector,
 )
 from app.services.hot_stock_data_enrichment_service import (
     clean_company_text,
@@ -73,16 +81,21 @@ hot_stock_kline_request_lock = Lock()
 
 ## 增加配置常量
 # 每日市场复盘展示的热点行业数量。
-MARKET_TOP_SECTOR_LIMIT = 9
+MARKET_TOP_SECTOR_LIMIT = (
+    HOT_STOCK_SECTOR_LIMIT
+)
 
 # 每个热点行业展示的股票数量。
-MARKET_TOP_STOCK_LIMIT_PER_SECTOR = 20
+MARKET_TOP_STOCK_LIMIT_PER_SECTOR = (
+    HOT_STOCK_DISPLAY_LIMIT_PER_SECTOR
+)
 
 # 涨停、跌停行业分布展示的行业数量。
 LIMIT_DISTRIBUTION_SECTOR_LIMIT = 9
 
 # 每个涨停、跌停行业最多展示的股票数量。
 LIMIT_DISTRIBUTION_STOCK_LIMIT_PER_SECTOR = 20
+
 
 # 今日市场复盘股票明细分类。
 MARKET_REVIEW_STOCK_CATEGORY_TITLES = {
@@ -118,13 +131,13 @@ def build_company_profile_payload(
     }
 
 
-# 按需补齐市场复盘股票的公司主营资料。
+# 按需补充齐市场复盘股票的公司主营资料。
 def enrich_company_profiles_for_market_rows(
     database_session: Session,
     result_rows: list,
 ) -> None:
     """
-    为弹窗股票明细补齐主营业务和主要产品。
+    为弹窗股票明细补充齐主营业务和主要产品。
     """
 
     profile_check_time = datetime.now()
@@ -402,9 +415,22 @@ STOCK_DETAIL_DATA = [
     },
 ]
 
+# 渲染首页并根据查询参数选择展示主题。
 @app.get("/", response_class=HTMLResponse)
-async def home(request: Request):
+async def home(
+    request: Request,
+    theme: str = Query("tech"),
+):
     """StockLab 首页。"""
+
+    selected_theme = (
+        theme
+        if theme in {
+            "tech",
+            "simple",
+        }
+        else "tech"
+    )
 
     return templates.TemplateResponse(
         request=request,
@@ -413,6 +439,7 @@ async def home(request: Request):
             "page_title": "StockLab",
             "system_name": "A股股东收益监控系统",
             "version": "V0.4.0",
+            "theme": selected_theme,
         },
     )
 
@@ -721,7 +748,6 @@ async def dashboard_summary(
         db.scalar(
             select(func.count())
             .select_from(Stock)
-            .where(stock_pool_condition)
         )
         or 0
     )
@@ -787,7 +813,7 @@ async def dashboard_summary(
                 "label": "股票池数量",
                 "value": stock_count,
                 "unit": "只",
-                "description": "已完成评分股票",
+                "description": "股票池全部股票",
                 "trend": 0,
             },
             {
@@ -1337,7 +1363,7 @@ async def dashboard_advanced_charts():
 
 }
 
-## 添加批量K线接口
+# 返回热点股票K线，优先复用当日有效缓存。
 @app.get(
     "/api/market-review/hot-stock-klines"
 )
@@ -1382,6 +1408,25 @@ def get_market_review_hot_stock_klines(
                 load_hot_stock_kline_cache()
             )
 
+            cache_has_usable_items = (
+                cached_payload is not None
+                and (
+                    int(
+                        cached_payload.get(
+                            "requested_count",
+                            0,
+                        )
+                    )
+                    == 0
+                    or int(
+                        cached_payload.get(
+                            "success_count",
+                            0,
+                        )
+                    )
+                    > 0
+                )
+            )
             cache_is_current = (
                     cached_payload is not None
 
@@ -1401,7 +1446,7 @@ def get_market_review_hot_stock_klines(
                     and cached_payload.get(
                 "coverage_version"
             )
-                    == "top9_amount_v1"
+                    == HOT_KLINE_COVERAGE_VERSION
 
                     and int(
                 cached_payload.get(
@@ -1411,26 +1456,7 @@ def get_market_review_hot_stock_klines(
             )
                     >= HOT_KLINE_SECTOR_LIMIT
 
-                    and int(
-                cached_payload.get(
-                    "failed_count",
-                    0,
-                )
-            )
-                    == 0
-
-                    and int(
-                cached_payload.get(
-                    "success_count",
-                    0,
-                )
-            )
-                    == int(
-                cached_payload.get(
-                    "requested_count",
-                    0,
-                )
-            )
+                    and cache_has_usable_items
             )
 
             if cache_is_current:
@@ -1467,7 +1493,7 @@ def get_market_review_history(
 
     包含：
     1. 两市成交额
-    2. 较上一交易日变化
+    2. 较上一个交易日变化
     3. 5日平均成交额
     4. 10日平均成交额
     5. 涨跌停和连板数量
@@ -1716,7 +1742,8 @@ async def get_today_market_review(
     1. 两市成交额及较上一个交易日变化
     2. 涨跌停和连板统计
     3. 成交额热点行业TOP3
-    4. 每个热点行业表现最好的10只股票
+    4. 每个热点行业按涨跌幅、成交额、
+       股东数优先级选出的20只低价股票
     """
 
     if trade_date is None:
@@ -1859,31 +1886,6 @@ async def get_today_market_review(
 
         return formatted_items
 
-    # 统一过滤 ST、*ST、S*ST 等风险警示股票。
-    normalized_review_name = func.upper(
-        func.trim(
-            func.coalesce(
-                StockDailyReview.name,
-                "",
-            )
-        )
-    )
-
-    non_st_review_condition = ~or_(
-        StockDailyReview.is_st.is_(
-            True
-        ),
-        normalized_review_name.like(
-            "ST%"
-        ),
-        normalized_review_name.like(
-            "*ST%"
-        ),
-        normalized_review_name.like(
-            "S*ST%"
-        ),
-    )
-
     limit_up_sector_items = (
         format_limit_sector_items(
             build_limit_sector_details(
@@ -1917,56 +1919,59 @@ async def get_today_market_review(
     )
 
     # 组装成交额热点行业TOP9。
-    # 每个行业最多返回20只非ST股票。
+    # 按三级优先级返回20只价格不高于50元的股票。
+    ranked_stocks_by_sector = (
+        select_ranked_hot_stocks_by_sector(
+            database_session=db,
+            trade_date=latest_trade_date,
+            sector_limit=(
+                MARKET_TOP_SECTOR_LIMIT
+            ),
+            stock_limit=(
+                MARKET_TOP_STOCK_LIMIT_PER_SECTOR
+            ),
+        )
+    )
     sector_items = []
 
     for sector_rank, sector in enumerate(
         top_sectors,
         start=1,
     ):
-        sector_stocks = list(
-            db.scalars(
-                select(
-                    StockDailyReview
-                )
-                .where(
-                    StockDailyReview.trade_date
-                    == latest_trade_date,
-
-                    StockDailyReview.industry
-                    == sector.industry,
-
-                    non_st_review_condition,
-                )
-                .order_by(
-                    StockDailyReview
-                    .change_percent
-                    .desc(),
-
-                    StockDailyReview
-                    .amount
-                    .desc(),
-
-                    StockDailyReview
-                    .code
-                    .asc(),
-                )
-                .limit(
-                    MARKET_TOP_STOCK_LIMIT_PER_SECTOR
-                )
-            ).all()
+        ranked_sector_stocks = (
+            ranked_stocks_by_sector.get(
+                sector.industry,
+                [],
+            )
         )
 
         top_stock_items = []
 
-        for stock_rank, stock in enumerate(
-            sector_stocks,
+        for stock_rank, ranked_stock in enumerate(
+            ranked_sector_stocks,
             start=1,
         ):
+            stock = ranked_stock["stock"]
+
             top_stock_items.append(
                 {
                     "rank":
                         stock_rank,
+
+                    "change_rank":
+                        ranked_stock[
+                            "change_rank"
+                        ],
+
+                    "amount_rank":
+                        ranked_stock[
+                            "amount_rank"
+                        ],
+
+                    "shareholder_rank":
+                        ranked_stock[
+                            "shareholder_rank"
+                        ],
 
                     "code":
                         stock.code,
@@ -2186,6 +2191,23 @@ async def get_today_market_review(
 
             "limit_down_sectors":
                 limit_down_sector_items,
+        },
+
+        "hot_stock_selection": {
+            "version":
+                HOT_STOCK_SELECTION_VERSION,
+            "ranking_metrics": [
+                "change_percent",
+                "amount",
+                "shareholder_count",
+            ],
+            "ranking_method":
+                "涨跌幅降序 > 成交额降序 > 股东数降序",
+            "price_filter":
+                f"latest_price <= "
+                f"{HOT_STOCK_MAX_PRICE:.2f}",
+            "stock_limit_per_sector":
+                MARKET_TOP_STOCK_LIMIT_PER_SECTOR,
         },
 
         "top_sectors":

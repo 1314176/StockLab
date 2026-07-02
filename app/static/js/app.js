@@ -102,7 +102,12 @@ function renderTickers(tickers) {
             <div class="ticker-item">
                 <div class="ticker-name">
                     <strong>${ticker.name}</strong>
-                    <span>${ticker.code}</span>
+                    <span>
+                        ${ticker.code} ·
+                        ${StockBoard.getBoardName(
+                            ticker.code
+                        )}
+                    </span>
                 </div>
 
                 <span class="ticker-price">
@@ -333,9 +338,15 @@ function renderStockTable(items) {
         stockCode.textContent =
             stock.code || "--";
 
+        const stockBoard =
+            StockBoard.createLabel(
+                stock.code
+            );
+
         stockCellMain.append(
             stockName,
-            stockCode
+            stockCode,
+            stockBoard
         );
 
         stockCell.appendChild(
@@ -944,8 +955,28 @@ function renderMarketHotSectors(
                         ? `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`
                         : "--";
 
-                chip.textContent =
-                    `${stock.name} ${changeText}`;
+                const chipName =
+                    document.createElement(
+                        "strong"
+                    );
+
+                chipName.textContent =
+                    stock.name;
+
+                const chipMeta =
+                    document.createElement(
+                        "small"
+                    );
+
+                chipMeta.textContent =
+                    `${StockBoard.getBoardName(
+                        stock.code
+                    )} · ${changeText}`;
+
+                chip.append(
+                    chipName,
+                    chipMeta
+                );
 
                 stockPreview.appendChild(
                     chip
@@ -1304,6 +1335,14 @@ function createMarketHotStockCard(
         change
     );
 
+    const board =
+        StockBoard.createLabel(
+            stock.code
+        );
+    board.classList.add(
+        "market-hot-stock-board"
+    );
+
     /*
      * K线图容器。
      * 下一步会在这里绘制真实K线。
@@ -1489,6 +1528,7 @@ function createMarketHotStockCard(
     card.append(
         cardHeader,
         nameRow,
+        board,
         kline,
         metrics,
         limitInfo
@@ -2753,10 +2793,17 @@ function renderMarketStockModalStocks(
         stockCode.className =
             "market-stock-table-code";
 
+        const stockBoard =
+            StockBoard.createLabel(
+                stock.code
+            );
+
         stockCell.append(
             stockName,
             document.createElement("br"),
-            stockCode
+            stockCode,
+            document.createElement("br"),
+            stockBoard
         );
 
         /*
@@ -4489,6 +4536,14 @@ function createMarketLimitSectorTag(
             stockItem.className =
                 "market-limit-sector-stock-item";
 
+            const stockIdentity =
+                document.createElement(
+                    "div"
+                );
+
+            stockIdentity.className =
+                "market-limit-sector-stock-identity";
+
             const stockName =
                 document.createElement(
                     "strong"
@@ -4497,6 +4552,11 @@ function createMarketLimitSectorTag(
             stockName.textContent =
                 `${stock.name || "--"} `
                 + `${stock.code || "--"}`;
+
+            const stockBoard =
+                StockBoard.createLabel(
+                    stock.code
+                );
 
             const stockMeta =
                 document.createElement(
@@ -4534,8 +4594,13 @@ function createMarketLimitSectorTag(
             stockMeta.textContent =
                 `${changeText} · ${amountText}`;
 
-            stockItem.append(
+            stockIdentity.append(
                 stockName,
+                stockBoard
+            );
+
+            stockItem.append(
+                stockIdentity,
                 stockMeta
             );
 

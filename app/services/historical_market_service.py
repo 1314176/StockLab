@@ -1167,6 +1167,12 @@ def build_argument_parser(
         help="每只股票查询后的等待秒数",
     )
 
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="存在任意失败股票时返回失败退出码",
+    )
+
     return parser
 
 
@@ -1250,4 +1256,14 @@ if __name__ == "__main__":
         print(
             "失败记录已保存到：",
             FAILED_RECORD_FILE,
+        )
+
+    if (
+        arguments.strict
+        and result["failed_stock_count"] > 0
+    ):
+        raise SystemExit(
+            "严格模式校验失败："
+            f"{result['failed_stock_count']}"
+            "只股票同步失败。"
         )

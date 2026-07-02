@@ -1,4 +1,4 @@
-@import url("./style.css");
+@import url("./style.css?v=0.7.9");
 
 .theme-switcher {
     display: inline-flex;

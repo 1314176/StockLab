@@ -9,15 +9,16 @@
 
 # Python 标准库
 import argparse
+import json
 import logging
 import os
 import subprocess
 import sys
 import time
 from collections import deque
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 from zoneinfo import ZoneInfo
 
 # 第三方库
@@ -26,10 +27,19 @@ from sqlalchemy import func, select
 
 # 项目内部模块
 from app.database import SessionLocal
-from app.models import MarketDailyReview
+from app.models import (
+    MarketDailyReview,
+    SectorDailyReview,
+    Stock,
+    StockDailyBar,
+    StockDailyReview,
+)
 from app.services.eastmoney_full_update_service import (
     load_checkpoint,
     update_progress,
+)
+from app.services.hot_stock_selection_service import (
+    collect_hot_stock_candidates_by_sector,
 )
 
 
@@ -64,7 +74,12 @@ LOCK_FILE = (
     / ".daily_update.lock"
 )
 
-DAILY_UPDATE_TOTAL_STEPS = 6
+VALIDATION_FILE = (
+    DATA_DIR
+    / "daily_update_validation.json"
+)
+
+DAILY_UPDATE_TOTAL_STEPS = 8
 
 BEIJING_TIMEZONE = ZoneInfo(
     "Asia/Shanghai"
@@ -73,30 +88,31 @@ BEIJING_TIMEZONE = ZoneInfo(
 class BeijingTimeFormatter(
     logging.Formatter
 ):
-    """
-    强制使用北京时间显示日志时间。
-    """
+    """强制使用北京时间显示日志时间。"""
 
-def formatTime(
-    self,
-    record: logging.LogRecord,
-    datefmt: str | None = None,
-) -> str:
-    log_datetime = (
-        datetime.fromtimestamp(
-            record.created,
-            BEIJING_TIMEZONE,
+    # 将日志时间统一格式化为北京时间。
+    def formatTime(
+        self,
+        record: logging.LogRecord,
+        datefmt: str | None = None,
+    ) -> str:
+        """将日志时间统一格式化为北京时间。"""
+
+        log_datetime = (
+            datetime.fromtimestamp(
+                record.created,
+                BEIJING_TIMEZONE,
+            )
         )
-    )
 
-    if datefmt:
+        if datefmt:
+            return log_datetime.strftime(
+                datefmt
+            )
+
         return log_datetime.strftime(
-            datefmt
+            "%Y-%m-%d %H:%M:%S"
         )
-
-    return log_datetime.strftime(
-        "%Y-%m-%d %H:%M:%S"
-    )
 
 def configure_logging(
     run_time: datetime,
@@ -258,18 +274,27 @@ def is_trading_day(
     使用东方财富上证指数日线判断当天是否交易。
     """
 
-    date_text = target_date.strftime(
+    start_date_text = (
+        target_date
+        - timedelta(days=7)
+    ).strftime(
+        "%Y%m%d"
+    )
+    end_date_text = target_date.strftime(
         "%Y%m%d"
     )
     frame = ak.index_zh_a_hist(
         symbol="000001",
         period="daily",
-        start_date=date_text,
-        end_date=date_text,
+        start_date=start_date_text,
+        end_date=end_date_text,
     )
 
     if frame is None or frame.empty:
-        return False
+        raise RuntimeError(
+            "东方财富未返回最近交易日数据，"
+            "无法可靠判断是否为交易日。"
+        )
 
     return any(
         (
@@ -487,6 +512,342 @@ def get_latest_review_date(
         database_session.close()
 
 
+# 原子写入每日更新真实性校验结果。
+def save_validation_report(
+    report: dict[str, Any],
+) -> None:
+    """原子写入每日更新真实性校验结果。"""
+
+    VALIDATION_FILE.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+    temporary_file = (
+        VALIDATION_FILE.with_suffix(
+            ".tmp"
+        )
+    )
+    temporary_file.write_text(
+        json.dumps(
+            report,
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    temporary_file.replace(
+        VALIDATION_FILE
+    )
+
+
+# 校验当日行情、复盘、股东数和K线缓存是否完整真实。
+def validate_daily_update(
+    target_date: date,
+) -> dict[str, Any]:
+    """严格校验每日更新结果，不允许旧日期或残缺数据通过。"""
+
+    database_session = SessionLocal()
+    errors: list[str] = []
+
+    try:
+        day_start = datetime.combine(
+            target_date,
+            datetime.min.time(),
+        )
+        stock_total = (
+            database_session.scalar(
+                select(func.count())
+                .select_from(Stock)
+            )
+            or 0
+        )
+        fresh_stock_total = (
+            database_session.scalar(
+                select(func.count())
+                .select_from(Stock)
+                .where(
+                    Stock.updated_at
+                    >= day_start
+                )
+            )
+            or 0
+        )
+        market_review = (
+            database_session.scalar(
+                select(MarketDailyReview)
+                .where(
+                    MarketDailyReview
+                    .trade_date
+                    == target_date
+                )
+            )
+        )
+        sector_review_total = (
+            database_session.scalar(
+                select(func.count())
+                .select_from(
+                    SectorDailyReview
+                )
+                .where(
+                    SectorDailyReview
+                    .trade_date
+                    == target_date
+                )
+            )
+            or 0
+        )
+        stock_review_total = (
+            database_session.scalar(
+                select(func.count())
+                .select_from(
+                    StockDailyReview
+                )
+                .where(
+                    StockDailyReview
+                    .trade_date
+                    == target_date
+                )
+            )
+            or 0
+        )
+        complete_review_total = (
+            database_session.scalar(
+                select(func.count())
+                .select_from(
+                    StockDailyReview
+                )
+                .where(
+                    StockDailyReview
+                    .trade_date
+                    == target_date,
+                    StockDailyReview
+                    .latest_price
+                    .is_not(None),
+                    StockDailyReview
+                    .latest_price
+                    > 0,
+                    StockDailyReview.amount
+                    .is_not(None),
+                    StockDailyReview.amount
+                    > 0,
+                    StockDailyReview
+                    .change_percent
+                    .is_not(None),
+                )
+            )
+            or 0
+        )
+        daily_bar_total = (
+            database_session.scalar(
+                select(func.count())
+                .select_from(StockDailyBar)
+                .where(
+                    StockDailyBar.trade_date
+                    == target_date,
+                    StockDailyBar.trade_status
+                    == 1,
+                )
+            )
+            or 0
+        )
+        candidates_by_sector = (
+            collect_hot_stock_candidates_by_sector(
+                database_session=(
+                    database_session
+                ),
+                trade_date=target_date,
+                require_shareholder_count=False,
+            )
+        )
+        complete_candidates_by_sector = (
+            collect_hot_stock_candidates_by_sector(
+                database_session=(
+                    database_session
+                ),
+                trade_date=target_date,
+                require_shareholder_count=True,
+            )
+        )
+        candidate_codes = {
+            review.code
+            for reviews
+            in candidates_by_sector.values()
+            for review in reviews
+        }
+        complete_candidate_codes = {
+            review.code
+            for reviews
+            in (
+                complete_candidates_by_sector
+                .values()
+            )
+            for review in reviews
+        }
+        missing_shareholder_total = len(
+            candidate_codes
+            - complete_candidate_codes
+        )
+    finally:
+        database_session.close()
+
+    if stock_total <= 0:
+        errors.append("股票池为空。")
+
+    if fresh_stock_total != stock_total:
+        errors.append(
+            "并非全部股票行情都在当日刷新："
+            f"{fresh_stock_total}/{stock_total}。"
+        )
+
+    if (
+        market_review is None
+        or market_review.total_turnover <= 0
+    ):
+        errors.append(
+            "当日市场复盘缺失或成交额无效。"
+        )
+
+    if sector_review_total <= 0:
+        errors.append("当日行业复盘为空。")
+
+    if stock_review_total != stock_total:
+        errors.append(
+            "当日个股复盘数量与股票池不一致："
+            f"{stock_review_total}/{stock_total}。"
+        )
+
+    minimum_market_coverage = int(
+        stock_total * 0.8
+    )
+
+    if (
+        complete_review_total
+        < minimum_market_coverage
+    ):
+        errors.append(
+            "有效实时行情覆盖不足80%："
+            f"{complete_review_total}/"
+            f"{stock_total}。"
+        )
+
+    if daily_bar_total < minimum_market_coverage:
+        errors.append(
+            "当日有效日线覆盖不足80%："
+            f"{daily_bar_total}/{stock_total}。"
+        )
+
+    if missing_shareholder_total > 0:
+        errors.append(
+            "热点排名候选缺少真实股东数："
+            f"{missing_shareholder_total}只。"
+        )
+
+    cache_payload: dict[str, Any] = {}
+
+    try:
+        cache_payload = json.loads(
+            CACHE_FILE.read_text(
+                encoding="utf-8"
+            )
+        )
+    except (
+        OSError,
+        json.JSONDecodeError,
+    ):
+        errors.append(
+            "热点K线缓存不存在或格式错误。"
+        )
+
+    cache_requested_total = int(
+        cache_payload.get(
+            "requested_count",
+            0,
+        )
+    )
+    cache_success_total = int(
+        cache_payload.get(
+            "success_count",
+            0,
+        )
+    )
+    cache_failed_total = int(
+        cache_payload.get(
+            "failed_count",
+            0,
+        )
+    )
+
+    if (
+        cache_payload.get("trade_date")
+        != target_date.isoformat()
+    ):
+        errors.append(
+            "热点K线缓存不是当日数据。"
+        )
+
+    if (
+        cache_success_total
+        != cache_requested_total
+        or cache_failed_total != 0
+    ):
+        errors.append(
+            "热点K线缓存存在失败股票："
+            f"{cache_success_total}/"
+            f"{cache_requested_total}，"
+            f"失败{cache_failed_total}只。"
+        )
+
+    report = {
+        "status": (
+            "valid"
+            if not errors
+            else "invalid"
+        ),
+        "target_date":
+            target_date.isoformat(),
+        "validated_at":
+            datetime.now(
+                BEIJING_TIMEZONE
+            ).isoformat(),
+        "source": "eastmoney",
+        "metrics": {
+            "stock_total":
+                stock_total,
+            "fresh_stock_total":
+                fresh_stock_total,
+            "sector_review_total":
+                sector_review_total,
+            "stock_review_total":
+                stock_review_total,
+            "complete_review_total":
+                complete_review_total,
+            "daily_bar_total":
+                daily_bar_total,
+            "hot_candidate_total":
+                len(candidate_codes),
+            "missing_shareholder_total":
+                missing_shareholder_total,
+            "kline_requested_total":
+                cache_requested_total,
+            "kline_success_total":
+                cache_success_total,
+            "kline_failed_total":
+                cache_failed_total,
+        },
+        "errors": errors,
+    }
+    save_validation_report(report)
+
+    if errors:
+        raise RuntimeError(
+            "每日更新真实性校验失败："
+            + "；".join(errors)
+        )
+
+    return report
+
+
+# 使用东方财富更新行情和市场复盘并校验交易日期。
 def update_market_review_with_retry(
     logger: logging.Logger,
     target_date: date,
@@ -496,8 +857,8 @@ def update_market_review_with_retry(
     """
     更新行情和市场复盘。
 
-    16:00时数据源可能仍在更新，因此最多尝试3次：
-    16:00、16:05、16:10。
+    16:30时数据源可能仍在更新，因此最多尝试3次：
+    16:30、16:35、16:40。
     """
 
     for attempt in range(
@@ -591,7 +952,41 @@ def run_daily_update(
             message="全市场行情和市场复盘已更新",
         )
 
-        # 2. 计算涨停、跌停及行业分布。
+        # 2. 从东方财富同步当日全市场历史日线。
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="同步当日历史日线",
+            message="正在从东方财富同步当日全市场历史日线",
+        )
+        target_date_text = (
+            target_date.isoformat()
+        )
+        run_module(
+            logger,
+            (
+                "app.services."
+                "historical_market_service"
+            ),
+            arguments=(
+                "--start",
+                target_date_text,
+                "--end",
+                target_date_text,
+                "--sleep",
+                "0.03",
+                "--strict",
+            ),
+        )
+        completed_steps = 2
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="当日历史日线完成",
+            message="东方财富当日全市场历史日线已同步",
+        )
+
+        # 3. 计算涨停、跌停及行业分布。
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -602,7 +997,7 @@ def run_daily_update(
             logger,
             "app.services.limit_review_service",
         )
-        completed_steps = 2
+        completed_steps = 3
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -610,7 +1005,7 @@ def run_daily_update(
             message="涨停、跌停及行业分布已更新",
         )
 
-        # 3. 计算连板及近10日涨停数据。
+        # 4. 计算连板及近10日涨停数据。
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -621,7 +1016,7 @@ def run_daily_update(
             logger,
             "app.services.limit_history_service",
         )
-        completed_steps = 3
+        completed_steps = 4
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -629,7 +1024,7 @@ def run_daily_update(
             message="连板及近10日涨停数据已更新",
         )
 
-        # 4. 补充全热点股票详细指标。
+        # 5. 补充全热点股票详细指标。
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -647,7 +1042,7 @@ def run_daily_update(
                 "0.35",
             ),
         )
-        completed_steps = 4
+        completed_steps = 5
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -666,7 +1061,7 @@ def run_daily_update(
         #     ),
         # )
 
-        # 5. 备份原有K线缓存。
+        # 6. 备份原有K线缓存。
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -685,7 +1080,7 @@ def run_daily_update(
             logger.info(
                 "旧K线缓存已备份。"
             )
-        completed_steps = 5
+        completed_steps = 6
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -693,7 +1088,7 @@ def run_daily_update(
             message="原有热点股票K线缓存已备份",
         )
 
-        # 6. 生成最新热点股票K线缓存。
+        # 7. 生成最新热点股票K线缓存。
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -737,7 +1132,25 @@ def run_daily_update(
             logger.info(
                 "最新K线缓存生成成功。"
             )
-        completed_steps = 6
+
+        # 8. 严格校验当日数据日期、覆盖率和缓存完整性。
+        completed_steps = 7
+        write_daily_update_progress(
+            logger=logger,
+            current_step=completed_steps,
+            stage_label="校验更新真实性",
+            message="正在校验当日数据日期、完整性和K线缓存",
+        )
+        validation_report = (
+            validate_daily_update(
+                target_date=target_date
+            )
+        )
+        logger.info(
+            "每日更新真实性校验通过：%s",
+            validation_report["metrics"],
+        )
+        completed_steps = 8
         write_daily_update_progress(
             logger=logger,
             current_step=completed_steps,
@@ -779,7 +1192,10 @@ def build_argument_parser(
     return parser
 
 
+# 执行一次东方财富每日更新并返回进程退出码。
 def main() -> int:
+    """执行一次东方财富每日更新并返回进程退出码。"""
+
     arguments = (
         build_argument_parser()
         .parse_args()
@@ -821,7 +1237,7 @@ def main() -> int:
     )
 
     if descriptor is None:
-        return 0
+        return 2
 
     try:
         if not arguments.force:

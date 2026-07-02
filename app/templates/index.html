@@ -7,18 +7,21 @@
 
     <title>{{ page_title }} - {{ system_name }}</title>
 
-    <link rel="stylesheet" href="/static/css/style.css?v=0.7.6">
+    <link rel="stylesheet" href="/static/css/common.css?v=1.0.3">
+    <link rel="stylesheet" href="/static/css/theme-{{ theme }}.css?v=1.0.1">
 
     <!-- Apache ECharts -->
     <script defer src="https://cdn.jsdelivr.net/npm/echarts@6.0.0/dist/echarts.min.js"></script>
-    <script defer src="/static/js/charts.js?v=0.5.4"></script>
-    <script defer src="/static/js/app.js?v=0.9.5"></script>
+    <script defer src="/static/js/stock-board.js?v=1.0.0"></script>
+    <script defer src="/static/js/charts.js?v=0.5.5"></script>
+    <script defer src="/static/js/theme.js?v=1.0.0"></script>
+    <script defer src="/static/js/app.js?v=0.9.6"></script>
 
 
 
 </head>
 
-<body>
+<body data-theme="{{ theme }}">
     <div class="stars"></div>
 
     <main class="dashboard">
@@ -32,6 +35,30 @@
             <h1>{{ page_title }}</h1>
 
             <h2>{{ system_name }}</h2>
+
+            <div
+                class="theme-switcher"
+                role="group"
+                aria-label="页面风格切换"
+            >
+                <button
+                    class="theme-switcher-button{% if theme == 'tech' %} is-active{% endif %}"
+                    type="button"
+                    data-theme-option="tech"
+                    aria-pressed="{% if theme == 'tech' %}true{% else %}false{% endif %}"
+                >
+                    科技风
+                </button>
+
+                <button
+                    class="theme-switcher-button{% if theme == 'simple' %} is-active{% endif %}"
+                    type="button"
+                    data-theme-option="simple"
+                    aria-pressed="{% if theme == 'simple' %}true{% else %}false{% endif %}"
+                >
+                    简约风
+                </button>
+            </div>
 
             <div class="header-meta">
                 <span>{{ version }}</span>

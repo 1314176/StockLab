@@ -29,10 +29,14 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models import (
     MarketDailyReview,
-    SectorDailyReview,
     Stock,
     StockDailyBar,
     StockDailyReview,
+)
+from app.services.hot_stock_selection_service import (
+    HOT_STOCK_SECTOR_LIMIT,
+    collect_hot_stock_candidates_by_sector,
+    select_ranked_hot_stocks_by_sector,
 )
 
 
@@ -411,63 +415,33 @@ def fetch_with_retry(
     return None
 
 
+# 收集热点行业内符合价格条件的排序候选股票。
 def collect_hot_stock_reviews(
     database_session: Session,
     trade_date: date,
-    sector_limit: int = 9,
-    stock_limit: int = 20,
+    sector_limit: int = HOT_STOCK_SECTOR_LIMIT,
+    stock_limit: int | None = None,
 ) -> list[StockDailyReview]:
     """
-    获取热点行业前9名，
-    每个行业表现较好的20只股票。
+    获取热点行业内符合价格条件的排序候选股票。
     """
 
-    sectors = list(
-        database_session.scalars(
-            select(SectorDailyReview)
-            .where(
-                SectorDailyReview.trade_date
-                == trade_date
-            )
-            .order_by(
-                SectorDailyReview
-                .turnover_rank
-                .asc()
-            )
-            .limit(sector_limit)
-        ).all()
+    candidates_by_sector = (
+        collect_hot_stock_candidates_by_sector(
+            database_session=database_session,
+            trade_date=trade_date,
+            sector_limit=sector_limit,
+            require_shareholder_count=False,
+        )
     )
-
     reviews: list[
         StockDailyReview
     ] = []
-
     seen_codes: set[str] = set()
 
-    for sector in sectors:
-        sector_reviews = list(
-            database_session.scalars(
-                select(StockDailyReview)
-                .where(
-                    StockDailyReview.trade_date
-                    == trade_date,
-
-                    StockDailyReview.industry
-                    == sector.industry,
-                )
-                .order_by(
-                    StockDailyReview
-                    .change_percent
-                    .desc(),
-
-                    StockDailyReview
-                    .amount
-                    .desc(),
-                )
-                .limit(stock_limit)
-            ).all()
-        )
-
+    for sector_reviews in (
+        candidates_by_sector.values()
+    ):
         for review in sector_reviews:
             if review.code in seen_codes:
                 continue
@@ -480,7 +454,11 @@ def collect_hot_stock_reviews(
                 review
             )
 
-    return reviews
+    return (
+        reviews[:stock_limit]
+        if stock_limit is not None
+        else reviews
+    )
 
 
 def load_eastmoney_spot_map(
@@ -1024,6 +1002,181 @@ def assign_when_available(
     return True
 
 
+# 将历史记录中最新的真实股东数补入当日空值。
+def reuse_latest_shareholder_counts(
+    database_session: Session,
+    reviews: list[StockDailyReview],
+    trade_date: date,
+) -> int:
+    """复用候选股票历史记录中最新的非空股东数。"""
+
+    review_map = {
+        normalize_stock_code(
+            review.code
+        ): review
+        for review in reviews
+    }
+
+    if not review_map:
+        return 0
+
+    historical_reviews = list(
+        database_session.scalars(
+            select(StockDailyReview)
+            .where(
+                StockDailyReview.code.in_(
+                    tuple(review_map)
+                ),
+                StockDailyReview.trade_date
+                < trade_date,
+                StockDailyReview.shareholder_count
+                .is_not(None),
+                StockDailyReview.shareholder_count
+                > 0,
+            )
+            .order_by(
+                StockDailyReview.code.asc(),
+                StockDailyReview.trade_date
+                .desc(),
+            )
+        ).all()
+    )
+    latest_count_map: dict[str, int] = {}
+
+    for historical_review in (
+        historical_reviews
+    ):
+        code = normalize_stock_code(
+            historical_review.code
+        )
+        latest_count_map.setdefault(
+            code,
+            historical_review
+            .shareholder_count,
+        )
+
+    reused_count = 0
+
+    for code, review in review_map.items():
+        if (
+            review.shareholder_count
+            is not None
+            and review.shareholder_count > 0
+        ):
+            continue
+
+        shareholder_count = (
+            latest_count_map.get(code)
+        )
+
+        if shareholder_count is None:
+            continue
+
+        review.shareholder_count = (
+            shareholder_count
+        )
+        reused_count += 1
+
+    if reused_count > 0:
+        database_session.commit()
+
+    return reused_count
+
+
+# 为全部行业排名候选刷新东方财富股东数。
+def refresh_candidate_shareholder_counts(
+    database_session: Session,
+    reviews: list[StockDailyReview],
+    request_sleep: float,
+) -> tuple[dict[str, int], set[str]]:
+    """刷新全部排名候选的股东数并返回统计和成功代码。"""
+
+    requested_count = 0
+    success_count = 0
+    changed_count = 0
+    consecutive_failures = 0
+    refreshed_codes: set[str] = set()
+
+    for index, review in enumerate(
+        reviews,
+        start=1,
+    ):
+        code = normalize_stock_code(
+            review.code
+        )
+        requested_count += 1
+        shareholder_data = fetch_with_retry(
+            label=(
+                f"东方财富股东户数 {code}"
+            ),
+            callback=lambda current_code=code: (
+                load_eastmoney_shareholder(
+                    current_code
+                )
+            ),
+            attempts=2,
+        )
+
+        if shareholder_data:
+            consecutive_failures = 0
+            success_count += 1
+            refreshed_codes.add(code)
+
+            if assign_when_available(
+                review,
+                "shareholder_count",
+                shareholder_data.get(
+                    "shareholder_count"
+                ),
+            ):
+                changed_count += 1
+
+            assign_when_available(
+                review,
+                "total_market_value",
+                shareholder_data.get(
+                    "total_market_value"
+                ),
+            )
+            review.updated_at = datetime.now()
+            database_session.commit()
+        else:
+            consecutive_failures += 1
+
+            if consecutive_failures >= 3:
+                print(
+                    "东方财富股东户数连续失败3次，"
+                    "停止候选池请求并保留历史真实值。"
+                )
+                break
+
+        print(
+            "候选股票股东数进度："
+            f"{index}/{len(reviews)} "
+            f"{code} {review.name}"
+        )
+
+        if request_sleep > 0:
+            time.sleep(request_sleep)
+
+    return (
+        {
+            "candidate_count":
+                len(reviews),
+            "requested_count":
+                requested_count,
+            "success_count":
+                success_count,
+            "changed_count":
+                changed_count,
+            "skipped_count":
+                len(reviews)
+                - requested_count,
+        },
+        refreshed_codes,
+    )
+
+
 # 仅使用东方财富及其本地派生数据补全热点股票。
 def enrich_hot_stock_data(
     stock_limit: int | None = None,
@@ -1060,7 +1213,7 @@ def enrich_hot_stock_data(
                 "数据库中没有市场复盘数据。"
             )
 
-        reviews = (
+        candidate_reviews = (
             collect_hot_stock_reviews(
                 database_session=(
                     database_session
@@ -1072,14 +1225,70 @@ def enrich_hot_stock_data(
         )
 
         if stock_limit is not None:
-            reviews = reviews[
+            candidate_reviews = (
+                candidate_reviews[
                 :stock_limit
-            ]
+                ]
+            )
 
-        if not reviews:
+        if not candidate_reviews:
             raise RuntimeError(
                 "没有找到热点股票复盘记录。"
             )
+
+        reused_shareholder_count = (
+            reuse_latest_shareholder_counts(
+                database_session=(
+                    database_session
+                ),
+                reviews=candidate_reviews,
+                trade_date=latest_trade_date,
+            )
+        )
+        (
+            candidate_shareholder_result,
+            shareholder_refreshed_codes,
+        ) = refresh_candidate_shareholder_counts(
+            database_session=(
+                database_session
+            ),
+            reviews=candidate_reviews,
+            request_sleep=request_sleep,
+        )
+        ranked_stocks_by_sector = (
+            select_ranked_hot_stocks_by_sector(
+                database_session=(
+                    database_session
+                ),
+                trade_date=latest_trade_date,
+            )
+        )
+        reviews: list[
+            StockDailyReview
+        ] = []
+        seen_codes: set[str] = set()
+
+        for ranked_stocks in (
+            ranked_stocks_by_sector.values()
+        ):
+            for ranked_stock in ranked_stocks:
+                review = ranked_stock["stock"]
+
+                if review.code in seen_codes:
+                    continue
+
+                seen_codes.add(review.code)
+                reviews.append(review)
+
+        if stock_limit is not None:
+            reviews = reviews[:stock_limit]
+
+        if not reviews:
+            raise RuntimeError(
+                "没有找到三项指标完整且"
+                "最新价不高于50元的热点股票。"
+            )
+
         # 一次性查询本轮热点股票对应的
         # stocks基础资料记录，避免循环中反复查询数据库。
         review_codes = {
@@ -1116,8 +1325,18 @@ def enrich_hot_stock_data(
         )
 
         print(
-            "热点股票数量：",
+            "排名候选股票数量：",
+            len(candidate_reviews),
+        )
+
+        print(
+            "最终展示股票数量：",
             len(reviews),
+        )
+
+        print(
+            "复用历史真实股东数：",
+            reused_shareholder_count,
         )
 
         print()
@@ -1156,6 +1375,16 @@ def enrich_hot_stock_data(
 
         source_counts = defaultdict(int)
         field_counts = defaultdict(int)
+        source_counts[
+            "eastmoney_shareholder"
+        ] += candidate_shareholder_result[
+            "success_count"
+        ]
+        field_counts[
+            "shareholder_count"
+        ] += candidate_shareholder_result[
+            "changed_count"
+        ]
         failed_items: list[
             dict[str, str]
         ] = []
@@ -1501,7 +1730,12 @@ def enrich_hot_stock_data(
                 # 股东户数与总市值补充。
                 shareholder_data = None
 
-                if shareholder_enabled:
+                if (
+                    shareholder_enabled
+                    and code not in (
+                        shareholder_refreshed_codes
+                    )
+                ):
                     shareholder_data = (
                         fetch_with_retry(
                             label=(
@@ -1663,6 +1897,12 @@ def enrich_hot_stock_data(
                 dict(
                     company_profile_counts
                 ),
+
+            "candidate_shareholder_result":
+                candidate_shareholder_result,
+
+            "reused_shareholder_count":
+                reused_shareholder_count,
 
             "failed_items":
                 failed_items,

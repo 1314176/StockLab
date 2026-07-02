@@ -1,3 +1,7 @@
+# StockLab 依赖快照，已在 Python 3.13 环境验证。
+# 安装命令：python -m pip install -r requirements.txt
+
+# 行情采集、数据计算与表格处理
 akshare==1.18.64
 numpy==2.4.6
 pandas==3.0.3
@@ -7,6 +11,7 @@ tqdm==4.68.3
 tzdata==2026.2
 xlrd==2.0.2
 
+# HTML/XML 解析与 Excel 支持
 beautifulsoup4==4.15.0
 et_xmlfile==2.0.0
 html5lib==1.1
@@ -16,6 +21,7 @@ openpyxl==3.1.5
 soupsieve==2.8.4
 webencodings==0.5.1
 
+# FastAPI Web 服务
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.14.0
@@ -36,6 +42,7 @@ uvicorn==0.49.0
 watchfiles==1.2.0
 websockets==16.0
 
+# HTTP 请求与网络支持
 certifi==2026.6.17
 cffi==2.0.0
 charset-normalizer==3.4.7
@@ -48,10 +55,12 @@ pycparser==3.0
 requests==2.34.2
 urllib3==2.7.0
 
+# 数据库与环境配置
 greenlet==3.5.2
 python-dotenv==1.2.2
 SQLAlchemy==2.0.51
 
+# 命令行、模板和其他运行时依赖
 click==8.4.1
 colorama==0.4.6
 decorator==5.3.1

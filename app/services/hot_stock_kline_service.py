@@ -15,27 +15,38 @@ from typing import Any
 
 # 第三方库
 import akshare as ak
-from sqlalchemy import (
-    func,
-    or_,
-    select,
-)
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 # 项目内部模块
 from app.database import SessionLocal
 from app.models import (
     MarketDailyReview,
-    SectorDailyReview,
-    StockDailyReview,
+    StockDailyBar,
+)
+from app.services.hot_stock_selection_service import (
+    HOT_STOCK_DISPLAY_LIMIT_PER_SECTOR,
+    HOT_STOCK_SECTOR_LIMIT,
+    HOT_STOCK_SELECTION_VERSION,
+    select_ranked_hot_stocks_by_sector,
 )
 
 ## 添加数量配置
 # K线缓存覆盖的热点行业数量。
-HOT_KLINE_SECTOR_LIMIT = 9
+HOT_KLINE_SECTOR_LIMIT = (
+    HOT_STOCK_SECTOR_LIMIT
+)
 
 # 每个热点行业缓存的股票数量。
-HOT_KLINE_STOCK_LIMIT_PER_SECTOR = 20
+HOT_KLINE_STOCK_LIMIT_PER_SECTOR = (
+    HOT_STOCK_DISPLAY_LIMIT_PER_SECTOR
+)
+
+# 优先级排序与本地日线回退版K线缓存标识。
+HOT_KLINE_COVERAGE_VERSION = (
+    f"{HOT_STOCK_SELECTION_VERSION}"
+    "_kline_local_v1"
+)
 
 # StockLab 项目根目录。
 PROJECT_ROOT = (
@@ -149,6 +160,7 @@ def safe_float(
         return None
 
 
+# 查询与热点行业页面一致的优先级排序股票。
 def collect_hot_stocks(
     database_session: Session,
     trade_date: date,
@@ -156,91 +168,32 @@ def collect_hot_stocks(
     stock_limit: int = HOT_KLINE_STOCK_LIMIT_PER_SECTOR,
 ) -> list[dict[str, str]]:
     """
-    查询热点行业及其表现最好的非ST股票。
+    查询热点行业中不高于50元的优先级排序股票。
 
     默认：
     前9个成交额热点行业，
-    每个行业前20只股票。
+    每个行业优先级排序前20只股票。
     """
 
-    top_sectors = list(
-        database_session.scalars(
-            select(SectorDailyReview)
-            .where(
-                SectorDailyReview.trade_date
-                == trade_date
-            )
-            .order_by(
-                SectorDailyReview
-                .turnover_rank
-                .asc()
-            )
-            .limit(sector_limit)
-        ).all()
+    ranked_stocks_by_sector = (
+        select_ranked_hot_stocks_by_sector(
+            database_session=database_session,
+            trade_date=trade_date,
+            sector_limit=sector_limit,
+            stock_limit=stock_limit,
+        )
     )
-
     hot_stocks: list[
         dict[str, str]
     ] = []
-
     seen_codes: set[str] = set()
 
-    # 统一过滤 ST、*ST、S*ST 风险警示股票。
-    normalized_review_name = func.upper(
-        func.trim(
-            func.coalesce(
-                StockDailyReview.name,
-                "",
-            )
-        )
-    )
+    for ranked_stocks in (
+        ranked_stocks_by_sector.values()
+    ):
+        for ranked_stock in ranked_stocks:
+            stock = ranked_stock["stock"]
 
-    non_st_review_condition = ~or_(
-        StockDailyReview.is_st.is_(
-            True
-        ),
-        normalized_review_name.like(
-            "ST%"
-        ),
-        normalized_review_name.like(
-            "*ST%"
-        ),
-        normalized_review_name.like(
-            "S*ST%"
-        ),
-    )
-
-    for sector in top_sectors:
-        sector_stocks = list(
-            database_session.scalars(
-                select(StockDailyReview)
-                .where(
-                    StockDailyReview.trade_date
-                    == trade_date,
-
-                    StockDailyReview.industry
-                    == sector.industry,
-
-                    non_st_review_condition,
-                )
-                .order_by(
-                    StockDailyReview
-                    .change_percent
-                    .desc(),
-
-                    StockDailyReview
-                    .amount
-                    .desc(),
-
-                    StockDailyReview
-                    .code
-                    .asc(),
-                )
-                .limit(stock_limit)
-            ).all()
-        )
-
-        for stock in sector_stocks:
             if stock.code in seen_codes:
                 continue
 
@@ -260,7 +213,103 @@ def collect_hot_stocks(
     return hot_stocks
 
 
-# 查询单只股票的K线和成交额数据。
+# 从本地东方财富历史日线构建单只股票的K线数据。
+def query_local_stock_kline(
+    database_session: Session,
+    stock_code: str,
+    stock_name: str,
+    industry: str,
+    end_date: date,
+    days: int,
+) -> dict[str, Any]:
+    """从本地东方财富历史日线构建单只股票的K线数据。"""
+
+    bars = list(
+        database_session.scalars(
+            select(StockDailyBar)
+            .where(
+                StockDailyBar.code
+                == stock_code,
+                StockDailyBar.trade_date
+                <= end_date,
+                StockDailyBar.open_price
+                .is_not(None),
+                StockDailyBar.close_price
+                .is_not(None),
+                StockDailyBar.low_price
+                .is_not(None),
+                StockDailyBar.high_price
+                .is_not(None),
+            )
+            .order_by(
+                StockDailyBar.trade_date
+                .desc()
+            )
+            .limit(days)
+        ).all()
+    )
+
+    if not bars:
+        raise RuntimeError(
+            f"{stock_code} {stock_name} "
+            "本地暂无K线数据。"
+        )
+
+    bars.reverse()
+
+    return {
+        "code":
+            stock_code,
+
+        "name":
+            stock_name,
+
+        "industry":
+            industry,
+
+        "count":
+            len(bars),
+
+        "dates": [
+            bar.trade_date.isoformat()
+            for bar in bars
+        ],
+
+        "values": [
+            [
+                bar.open_price,
+                bar.close_price,
+                bar.low_price,
+                bar.high_price,
+            ]
+            for bar in bars
+        ],
+
+        "volumes": [
+            bar.volume or 0.0
+            for bar in bars
+        ],
+
+        "amounts": [
+            bar.amount or 0.0
+            for bar in bars
+        ],
+
+        "amounts_yi": [
+            round(
+                float(
+                    bar.amount
+                    or 0
+                )
+                / 100_000_000,
+                2,
+            )
+            for bar in bars
+        ],
+    }
+
+
+# 从东方财富接口查询单只股票的K线和成交额数据。
 def query_single_stock_kline(
     stock_code: str,
     stock_name: str,
@@ -445,7 +494,8 @@ def build_hot_stock_kline_payload(
     """
     批量获取热点行业股票K线。
 
-    全部K线仅从东方财富获取。
+    优先复用本地已同步的东方财富日线，
+    本地无数据时再请求东方财富接口。
     """
 
     hot_stocks = collect_hot_stocks(
@@ -466,7 +516,7 @@ def build_hot_stock_kline_payload(
                 days,
 
             "coverage_version":
-                "top9_amount_v1",
+                HOT_KLINE_COVERAGE_VERSION,
 
             "sector_limit":
                 HOT_KLINE_SECTOR_LIMIT,
@@ -515,21 +565,41 @@ def build_hot_stock_kline_payload(
         start=1,
     ):
         try:
-            kline_data = (
-                query_single_stock_kline(
-                    stock_code=(
-                        stock["code"]
-                    ),
-                    stock_name=(
-                        stock["name"]
-                    ),
-                    industry=(
-                        stock["industry"]
-                    ),
-                    end_date=trade_date,
-                    days=days,
+            try:
+                kline_data = (
+                    query_local_stock_kline(
+                        database_session=(
+                            database_session
+                        ),
+                        stock_code=(
+                            stock["code"]
+                        ),
+                        stock_name=(
+                            stock["name"]
+                        ),
+                        industry=(
+                            stock["industry"]
+                        ),
+                        end_date=trade_date,
+                        days=days,
+                    )
                 )
-            )
+            except RuntimeError:
+                kline_data = (
+                    query_single_stock_kline(
+                        stock_code=(
+                            stock["code"]
+                        ),
+                        stock_name=(
+                            stock["name"]
+                        ),
+                        industry=(
+                            stock["industry"]
+                        ),
+                        end_date=trade_date,
+                        days=days,
+                    )
+                )
 
             items[
                 stock["code"]
@@ -569,7 +639,7 @@ def build_hot_stock_kline_payload(
             days,
 
         "coverage_version":
-            "top9_amount_v1",
+            HOT_KLINE_COVERAGE_VERSION,
 
         "sector_limit":
             HOT_KLINE_SECTOR_LIMIT,

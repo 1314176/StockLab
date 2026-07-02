@@ -153,6 +153,10 @@ function renderCostBenefitChart(items) {
                     <br>
                     股票代码：${value[3]}
                     <br>
+                    所属板块：${StockBoard.getBoardName(
+                        value[3]
+                    )}
+                    <br>
                     所属行业：${value[4]}
                     <br>
                     100股成本：${formatMoney(value[0])} 元
@@ -436,7 +440,11 @@ function renderCostRankingChart(items) {
     );
 
     const stockNames = sortedItems.map(
-        (item) => item.name
+        (item) => {
+            return `${item.name}\n${StockBoard.getBoardName(
+                item.code
+            )}`;
+        }
     );
 
     const chartData = sortedItems.map(
@@ -501,6 +509,10 @@ function renderCostRankingChart(items) {
                     </strong>
                     <br>
                     股票代码：${item.code}
+                    <br>
+                    所属板块：${StockBoard.getBoardName(
+                        item.code
+                    )}
                     <br>
                     所属行业：${item.industry}
                     <br>

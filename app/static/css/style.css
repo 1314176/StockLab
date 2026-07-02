@@ -2224,6 +2224,24 @@ footer {
     line-height: 1;
 }
 
+.market-board-stat[
+    data-market-stock-category="limit_up"
+] strong,
+.market-board-stat[
+    data-market-stock-category="second_board"
+] strong,
+.market-board-stat[
+    data-market-stock-category="high_board"
+] strong {
+    color: #ff657c;
+}
+
+.market-board-stat[
+    data-market-stock-category="limit_down"
+] strong {
+    color: #39dfbf;
+}
+
 .market-board-stat small {
     display: block;
     margin-top: 9px;
@@ -3720,12 +3738,14 @@ table td {
 }
 
 .market-limit-card.is-limit-up,
-.market-limit-card-header strong {
+.market-limit-card.is-limit-up
+    .market-limit-card-header strong {
     color: #ff657c;
 }
 
 .market-limit-card.is-limit-down,
-.market-limit-card-header strong {
+.market-limit-card.is-limit-down
+    .market-limit-card-header strong {
     color: #39dfbf;
 }
 
@@ -4003,4 +4023,55 @@ table td {
         flex-direction: column;
         gap: 6px;
     }
+}
+
+.stock-board-label {
+    display: inline-flex;
+    align-items: center;
+    width: max-content;
+    max-width: 100%;
+    padding: 2px 7px;
+    overflow: hidden;
+    color: #7fdfff;
+    font-size: 10px;
+    line-height: 1.4;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border: 1px solid rgba(68, 221, 255, 0.2);
+    border-radius: 999px;
+    background: rgba(68, 221, 255, 0.08);
+}
+
+.market-hot-stock-chip {
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.market-hot-stock-chip strong {
+    color: #d7ecf8;
+    font-size: 11px;
+}
+
+.market-hot-stock-chip small {
+    color: #7f9ab0;
+    font-size: 9px;
+}
+
+.market-hot-stock-board {
+    margin: -8px 16px 12px;
+}
+
+.market-limit-sector-stock-identity {
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.market-limit-sector-stock-identity .stock-board-label {
+    font-size: 9px;
 }
